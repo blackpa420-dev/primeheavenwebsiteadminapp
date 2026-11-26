@@ -14,7 +14,11 @@ dependencies:
   # uses raw PostgREST calls and this keeps the exact same requests).
   http: ^1.2.0
   # Phosphor solid filled icons (design rule: one icon set, solid fill).
-  phosphor_flutter: ^2.0.1
+  # phosphoricons_flutter is the Dart 3.x-compatible fork of the abandoned
+  # phosphor_flutter (2.1.0): same PhosphorIconsFill/Bold API, but its
+  # constants are plain IconData — the original extends IconData, which
+  # is a final class since Flutter 3.44 and no longer compiles.
+  phosphoricons_flutter: ^1.1.0
   # WhatsApp deep links for stock alerts / abandoned carts.
   url_launcher: ^6.3.0
 
