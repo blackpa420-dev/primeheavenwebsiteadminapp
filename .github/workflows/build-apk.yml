@@ -11,12 +11,17 @@
 # No gradle wrapper is used on purpose: the workflow installs a fixed
 # Gradle version directly. (A wrapper without its jar breaks the build.)
 name: Build APK
+
+permissions:
+  contents: write
+
 on:
   push:
     branches: [main]
     paths:
       - "android/**"
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -45,8 +50,11 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: gradle assembleDebug --no-daemon
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      # Publish as a GitHub Release: release assets do not use artifact storage,
+      # whose 500 MB quota is full, so uploading the APK as an artifact fails.
+      - name: Publish APK as release
+        uses: softprops/action-gh-release@v2
         with:
-          name: prime-heaven-admin-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          tag_name: apk-build-${{ github.run_number }}
+          name: Prime Heaven Admin APK (build ${{ github.run_number }})
+          files: android/app/build/outputs/apk/debug/app-debug.apk
