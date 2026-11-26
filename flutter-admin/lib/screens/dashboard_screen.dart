@@ -7,7 +7,7 @@
 // client-side by AdminApi.getDashboard().
 
 import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../services/admin_api.dart';
 import '../supabase_client.dart';
 import '../theme.dart';

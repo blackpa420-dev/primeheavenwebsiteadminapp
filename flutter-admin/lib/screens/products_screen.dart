@@ -8,7 +8,7 @@
 // Sold count is shown read-only — it is derived from orders, never edited.
 
 import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../models.dart';
 import '../services/admin_api.dart';
 import '../supabase_client.dart';
@@ -470,6 +470,7 @@ class _ProductFormPageState extends State<ProductFormPage> {
       for (final row in _colours) {
         if (row.label.text.trim().isEmpty) continue;
         variants.add(ProductVariant(
+          productId: id,
           kind: 'colour',
           label: row.label.text.trim(),
           stock: int.tryParse(row.stock.text) ?? 0,
@@ -478,6 +479,7 @@ class _ProductFormPageState extends State<ProductFormPage> {
       for (final row in _sizes) {
         if (row.label.text.trim().isEmpty) continue;
         variants.add(ProductVariant(
+          productId: id,
           kind: 'size',
           label: row.label.text.trim(),
           extraPrice: int.tryParse(row.extraPrice.text) ?? 0,

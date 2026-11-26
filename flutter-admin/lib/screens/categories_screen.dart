@@ -6,7 +6,7 @@
 // empty and Jabir adds his own.
 
 import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../models.dart';
 import '../services/admin_api.dart';
 import '../supabase_client.dart';

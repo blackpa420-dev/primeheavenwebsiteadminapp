@@ -18,7 +18,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../models.dart';
 import '../services/admin_api.dart';
 import '../theme.dart';
@@ -542,7 +542,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 children: [
                   FilledButton.icon(
                     onPressed: _sitemapLoading ? null : _generateSitemap,
-                    icon: const Icon(PhosphorIconsFill.sitemap, size: 18),
+                    icon: const Icon(PhosphorIconsFill.treeStructure, size: 18),
                     label: Text(_sitemapLoading
                         ? 'Generating…'
                         : 'Generate sitemap'),
