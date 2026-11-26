@@ -1,0 +1,25 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+*.log
+
+# Android
+android/local.properties
+android/.gradle/
+android/app/build/
+android/build/
+**/outputs/
+
+# iOS (not used — Android only)
+ios/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+.DS_Store
