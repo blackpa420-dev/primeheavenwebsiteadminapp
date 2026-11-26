@@ -64,11 +64,11 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Install Gradle 8.7
+      - name: Install Gradle 9.3.1
         run: |
-          wget -q https://services.gradle.org/distributions/gradle-8.7-bin.zip
-          unzip -q gradle-8.7-bin.zip -d "$HOME"
-          echo "$HOME/gradle-8.7/bin" >> "$GITHUB_PATH"
+          wget -q https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
+          unzip -q gradle-9.3.1-bin.zip -d "$HOME"
+          echo "$HOME/gradle-9.3.1/bin" >> "$GITHUB_PATH"
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -91,7 +91,7 @@ jobs:
           if ! grep -q "^flutter.sdk=" local.properties 2>/dev/null; then
             echo "flutter.sdk=$(dirname "$(dirname "$(which flutter)")")" > local.properties
           fi
-          gradle wrapper --gradle-version 8.7 --no-daemon
+          gradle wrapper --gradle-version 9.3.1 --no-daemon
 
       - name: Build debug APK
         working-directory: flutter-admin
