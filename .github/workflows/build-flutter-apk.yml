@@ -75,15 +75,23 @@ jobs:
         with:
           channel: stable
 
-      - name: Generate Gradle wrapper
-        # No gradlew is committed (its jar is a binary). Generate it here
-        # so `flutter build` has a wrapper to run.
-        working-directory: flutter-admin/android
-        run: gradle wrapper --gradle-version 8.7 --no-daemon
-
       - name: Get packages
+        # Runs BEFORE the gradle wrapper step: `flutter pub get` writes
+        # android/local.properties (flutter.sdk), which the settings file
+        # requires. Run #1 failed here because the wrapper step ran first.
         working-directory: flutter-admin
         run: flutter pub get
+
+      - name: Generate Gradle wrapper
+        # No gradlew is committed (its jar is a binary). Generate it here
+        # so `flutter build` has a wrapper to run. Write local.properties
+        # explicitly as a fallback in case `flutter pub get` did not.
+        working-directory: flutter-admin/android
+        run: |
+          if ! grep -q "^flutter.sdk=" local.properties 2>/dev/null; then
+            echo "flutter.sdk=$(dirname "$(dirname "$(which flutter)")")" > local.properties
+          fi
+          gradle wrapper --gradle-version 8.7 --no-daemon
 
       - name: Build debug APK
         working-directory: flutter-admin
