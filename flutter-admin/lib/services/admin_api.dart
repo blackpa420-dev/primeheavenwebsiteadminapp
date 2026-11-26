@@ -1068,7 +1068,7 @@ class AdminApi {
 
     return DashboardData(
       ordersToday: today.length,
-      ordersChangePct: changePct,
+      ordersChangePct: changePct.toDouble(),
       revenueToday: todayRevenue,
       pendingCount: pending,
       lowStockCount: lowStock.length,
