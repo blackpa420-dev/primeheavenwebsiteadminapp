@@ -1,0 +1,608 @@
+// Prime Heaven Admin — Homepage content.
+//
+// Sections in one scroll: banners, announcement ticker + promo cards
+// (stored as settings keys), and FAQs. The screen returns page content
+// only — main.dart wraps it in an AdminScaffold.
+//
+// Notes on the data model (see the report for the full list):
+//   * Banner has no subtitle column — title, image, link category,
+//     position and visibility only.
+//   * The ticker / promo keys below are the ones this screen was asked
+//     to edit. They are saved verbatim with saveSetting; they are not
+//     part of AppSettings.defaults.
+
+import 'package:flutter/material.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../models.dart';
+import '../services/admin_api.dart';
+import '../theme.dart';
+import '../widgets/common.dart';
+
+class HomepageScreen extends StatefulWidget {
+  const HomepageScreen({super.key});
+
+  @override
+  State<HomepageScreen> createState() => _HomepageScreenState();
+}
+
+class _HomepageScreenState extends State<HomepageScreen> {
+  bool _loading = true;
+  String? _error;
+  List<Banner> _banners = [];
+  List<Faq> _faqs = [];
+  bool _settingsApplied = false;
+
+  final _tickerCtrl = TextEditingController();
+  final _promo1TitleCtrl = TextEditingController();
+  final _promo1SubCtrl = TextEditingController();
+  final _promo2TitleCtrl = TextEditingController();
+  final _promo2SubCtrl = TextEditingController();
+
+  bool _savingTicker = false;
+  bool _savingPromo = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAll();
+  }
+
+  @override
+  void dispose() {
+    _tickerCtrl.dispose();
+    _promo1TitleCtrl.dispose();
+    _promo1SubCtrl.dispose();
+    _promo2TitleCtrl.dispose();
+    _promo2SubCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadAll() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final banners = await AdminApi.listBanners();
+      final faqs = await AdminApi.listFaqs();
+      final settings = await AdminApi.getSettings();
+      if (!mounted) return;
+      setState(() {
+        _banners = banners;
+        _faqs = faqs;
+        _loading = false;
+        if (!_settingsApplied) {
+          _tickerCtrl.text = settings.get('ticker_text');
+          _promo1TitleCtrl.text = settings.get('promo_one_title');
+          _promo1SubCtrl.text = settings.get('promo_one_body');
+          _promo2TitleCtrl.text = settings.get('promo_two_title');
+          _promo2SubCtrl.text = settings.get('promo_two_body');
+          _settingsApplied = true;
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _refreshLists() async {
+    try {
+      final banners = await AdminApi.listBanners();
+      final faqs = await AdminApi.listFaqs();
+      if (!mounted) return;
+      setState(() {
+        _banners = banners;
+        _faqs = faqs;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      showError(context, e);
+    }
+  }
+
+  Banner _copyBanner(Banner b, {bool? visible}) {
+    return Banner(
+      id: b.id,
+      title: b.title,
+      image: b.image,
+      linkCategory: b.linkCategory,
+      position: b.position,
+      visible: visible ?? b.visible,
+    );
+  }
+
+  Faq _copyFaq(Faq f, {bool? visible}) {
+    return Faq(
+      id: f.id,
+      question: f.question,
+      answer: f.answer,
+      position: f.position,
+      visible: visible ?? f.visible,
+    );
+  }
+
+  Future<void> _toggleBanner(Banner banner, bool value) async {
+    if (banner.id == null) return;
+    try {
+      await AdminApi.setBannerVisible(banner.id!, value);
+      if (!mounted) return;
+      setState(() {
+        _banners = _banners
+            .map((b) => b.id == banner.id ? _copyBanner(b, visible: value) : b)
+            .toList();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      showError(context, e);
+    }
+  }
+
+  Future<void> _toggleFaq(Faq faq, bool value) async {
+    if (faq.id == null) return;
+    try {
+      await AdminApi.setFaqVisible(faq.id!, value);
+      if (!mounted) return;
+      setState(() {
+        _faqs = _faqs
+            .map((f) => f.id == faq.id ? _copyFaq(f, visible: value) : f)
+            .toList();
+      });
+    } catch (e) {
+      if (!mounted) return;
+      showError(context, e);
+    }
+  }
+
+  Future<void> _showBannerDialog({Banner? existing}) async {
+    final titleCtrl = TextEditingController(text: existing?.title ?? '');
+    final imageCtrl = TextEditingController(text: existing?.image ?? '');
+    final linkCtrl =
+        TextEditingController(text: existing?.linkCategory ?? '');
+    final positionCtrl = TextEditingController(
+        text: existing == null ? '0' : existing.position.toString());
+    var saving = false;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Add banner' : 'Edit banner',
+              style: AppText.sectionTitle),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const FieldLabel('Title', required: true),
+                AppTextField(controller: titleCtrl, hint: 'Banner title'),
+                const SizedBox(height: AppSpacing.s200),
+                const FieldLabel('Image URL'),
+                AppTextField(controller: imageCtrl, hint: 'https://…'),
+                const SizedBox(height: AppSpacing.s200),
+                const FieldLabel('Link category'),
+                AppTextField(controller: linkCtrl, hint: 'Category slug'),
+                const SizedBox(height: AppSpacing.s200),
+                const FieldLabel('Position'),
+                AppTextField(
+                  controller: positionCtrl,
+                  hint: '0',
+                  keyboardType: TextInputType.number,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (titleCtrl.text.trim().isEmpty) return;
+                      setDialogState(() => saving = true);
+                      try {
+                        await AdminApi.saveBanner(Banner(
+                          id: existing?.id,
+                          title: titleCtrl.text.trim(),
+                          image: imageCtrl.text.trim(),
+                          linkCategory: linkCtrl.text.trim().isEmpty
+                              ? null
+                              : linkCtrl.text.trim(),
+                          position:
+                              int.tryParse(positionCtrl.text.trim()) ??
+                                  (existing?.position ?? 0),
+                          visible: existing?.visible ?? true,
+                        ));
+                        if (ctx.mounted) Navigator.of(ctx).pop(true);
+                      } catch (e) {
+                        setDialogState(() => saving = false);
+                        if (ctx.mounted) showError(ctx, e);
+                      }
+                    },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    titleCtrl.dispose();
+    imageCtrl.dispose();
+    linkCtrl.dispose();
+    positionCtrl.dispose();
+    if (saved == true) {
+      if (!mounted) return;
+      showSuccess(
+          context, existing == null ? 'Banner added' : 'Banner saved');
+      await _refreshLists();
+    }
+  }
+
+  Future<void> _deleteBanner(Banner banner) async {
+    if (banner.id == null) return;
+    final ok = await confirmDialog(
+      context,
+      title: 'Delete banner?',
+      body: '“${banner.title}” will be removed from the homepage.',
+    );
+    if (!ok) return;
+    try {
+      await AdminApi.deleteBanner(banner.id!);
+      if (!mounted) return;
+      showSuccess(context, 'Banner deleted');
+      await _refreshLists();
+    } catch (e) {
+      if (!mounted) return;
+      showError(context, e);
+    }
+  }
+
+  Future<void> _showFaqDialog({Faq? existing}) async {
+    final questionCtrl =
+        TextEditingController(text: existing?.question ?? '');
+    final answerCtrl = TextEditingController(text: existing?.answer ?? '');
+    final positionCtrl = TextEditingController(
+        text: existing == null ? '0' : existing.position.toString());
+    var saving = false;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Add FAQ' : 'Edit FAQ',
+              style: AppText.sectionTitle),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const FieldLabel('Question', required: true),
+                AppTextField(controller: questionCtrl, hint: 'Question'),
+                const SizedBox(height: AppSpacing.s200),
+                const FieldLabel('Answer', required: true),
+                AppTextField(
+                    controller: answerCtrl, hint: 'Answer', maxLines: 4),
+                const SizedBox(height: AppSpacing.s200),
+                const FieldLabel('Position'),
+                AppTextField(
+                  controller: positionCtrl,
+                  hint: '0',
+                  keyboardType: TextInputType.number,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (questionCtrl.text.trim().isEmpty) return;
+                      setDialogState(() => saving = true);
+                      try {
+                        await AdminApi.saveFaq(Faq(
+                          id: existing?.id,
+                          question: questionCtrl.text.trim(),
+                          answer: answerCtrl.text.trim(),
+                          position:
+                              int.tryParse(positionCtrl.text.trim()) ??
+                                  (existing?.position ?? 0),
+                          visible: existing?.visible ?? true,
+                        ));
+                        if (ctx.mounted) Navigator.of(ctx).pop(true);
+                      } catch (e) {
+                        setDialogState(() => saving = false);
+                        if (ctx.mounted) showError(ctx, e);
+                      }
+                    },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    questionCtrl.dispose();
+    answerCtrl.dispose();
+    positionCtrl.dispose();
+    if (saved == true) {
+      if (!mounted) return;
+      showSuccess(context, existing == null ? 'FAQ added' : 'FAQ saved');
+      await _refreshLists();
+    }
+  }
+
+  Future<void> _deleteFaq(Faq faq) async {
+    if (faq.id == null) return;
+    final ok = await confirmDialog(
+      context,
+      title: 'Delete FAQ?',
+      body: '“${faq.question}” will be removed.',
+    );
+    if (!ok) return;
+    try {
+      await AdminApi.deleteFaq(faq.id!);
+      if (!mounted) return;
+      showSuccess(context, 'FAQ deleted');
+      await _refreshLists();
+    } catch (e) {
+      if (!mounted) return;
+      showError(context, e);
+    }
+  }
+
+  Future<void> _saveTicker() async {
+    setState(() => _savingTicker = true);
+    try {
+      await AdminApi.saveSetting('ticker_text', _tickerCtrl.text.trim());
+      if (!mounted) return;
+      showSuccess(context, 'Ticker text saved');
+    } catch (e) {
+      if (!mounted) return;
+      showError(context, e);
+    } finally {
+      if (mounted) setState(() => _savingTicker = false);
+    }
+  }
+
+  Future<void> _savePromoCards() async {
+    setState(() => _savingPromo = true);
+    try {
+      await AdminApi.saveSetting(
+          'promo_one_title', _promo1TitleCtrl.text.trim());
+      await AdminApi.saveSetting(
+          'promo_one_body', _promo1SubCtrl.text.trim());
+      await AdminApi.saveSetting(
+          'promo_two_title', _promo2TitleCtrl.text.trim());
+      await AdminApi.saveSetting(
+          'promo_two_body', _promo2SubCtrl.text.trim());
+      if (!mounted) return;
+      showSuccess(context, 'Promo cards saved');
+    } catch (e) {
+      if (!mounted) return;
+      showError(context, e);
+    } finally {
+      if (mounted) setState(() => _savingPromo = false);
+    }
+  }
+
+  Widget _iconTile(IconData icon) {
+    return Container(
+      width: AppIcons.tile,
+      height: AppIcons.tile,
+      decoration: BoxDecoration(
+        color: AppColors.accentSoft,
+        borderRadius: BorderRadius.circular(AppRadii.tile),
+      ),
+      child: Icon(icon, size: AppIcons.size, color: AppColors.accent),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const LoadingView();
+    if (_error != null) {
+      return ErrorView(message: _error!, onRetry: _loadAll);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionHeader(
+          title: 'Banners',
+          subtitle: 'Hero banners shown on the storefront homepage.',
+          trailing: FilledButton.icon(
+            onPressed: () => _showBannerDialog(),
+            icon: const Icon(PhosphorIconsFill.plus, size: 18),
+            label: const Text('Add banner'),
+          ),
+        ),
+        if (_banners.isEmpty)
+          const EmptyState(
+            icon: PhosphorIconsFill.image,
+            title: 'No banners yet',
+            subtitle: 'Add a banner to show it on the homepage.',
+          )
+        else
+          for (final banner in _banners) ...[
+            AdminCard(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _iconTile(PhosphorIconsFill.image),
+                  const SizedBox(width: AppSpacing.s100),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(banner.title, style: AppText.cardTitle),
+                        if (banner.image.isNotEmpty) ...[
+                          const SizedBox(height: AppSpacing.s50),
+                          Text(
+                            banner.image,
+                            style: AppText.bodySecondary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                        const SizedBox(height: AppSpacing.s50),
+                        Text(
+                          [
+                            if ((banner.linkCategory ?? '').isNotEmpty)
+                              'Link: ${banner.linkCategory}',
+                            'Position: ${banner.position}',
+                          ].join('  ·  '),
+                          style: AppText.caption,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: banner.visible,
+                    activeColor: AppColors.accent,
+                    onChanged: (v) => _toggleBanner(banner, v),
+                  ),
+                  IconButton(
+                    onPressed: () => _showBannerDialog(existing: banner),
+                    icon: const Icon(PhosphorIconsFill.pencilSimple,
+                        size: AppIcons.size),
+                    tooltip: 'Edit banner',
+                  ),
+                  IconButton(
+                    onPressed: () => _deleteBanner(banner),
+                    icon: const Icon(PhosphorIconsFill.trash,
+                        size: AppIcons.size, color: AppColors.bad),
+                    tooltip: 'Delete banner',
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s100),
+          ],
+        const SizedBox(height: AppSpacing.s200),
+        const SectionHeader(
+          title: 'Announcement ticker',
+          subtitle: 'The scrolling Bangla announcement line above search.',
+        ),
+        AdminCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const FieldLabel('Ticker text'),
+              AppTextField(controller: _tickerCtrl, hint: 'ঘোষণা'),
+              const SizedBox(height: AppSpacing.s200),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(
+                  onPressed: _savingTicker ? null : _saveTicker,
+                  child: Text(_savingTicker ? 'Saving…' : 'Save ticker'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.s300),
+        const SectionHeader(
+          title: 'Promo cards',
+          subtitle: 'The two promo cards on the homepage.',
+        ),
+        AdminCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const FieldLabel('Promo card 1 title'),
+              AppTextField(controller: _promo1TitleCtrl, hint: 'Title'),
+              const SizedBox(height: AppSpacing.s200),
+              const FieldLabel('Promo card 1 subtitle'),
+              AppTextField(controller: _promo1SubCtrl, hint: 'Subtitle'),
+              const SizedBox(height: AppSpacing.s200),
+              const FieldLabel('Promo card 2 title'),
+              AppTextField(controller: _promo2TitleCtrl, hint: 'Title'),
+              const SizedBox(height: AppSpacing.s200),
+              const FieldLabel('Promo card 2 subtitle'),
+              AppTextField(controller: _promo2SubCtrl, hint: 'Subtitle'),
+              const SizedBox(height: AppSpacing.s200),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(
+                  onPressed: _savingPromo ? null : _savePromoCards,
+                  child:
+                      Text(_savingPromo ? 'Saving…' : 'Save promo cards'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.s300),
+        SectionHeader(
+          title: 'FAQs',
+          subtitle: 'Questions and answers shown on the storefront.',
+          trailing: FilledButton.icon(
+            onPressed: () => _showFaqDialog(),
+            icon: const Icon(PhosphorIconsFill.plus, size: 18),
+            label: const Text('Add FAQ'),
+          ),
+        ),
+        if (_faqs.isEmpty)
+          const EmptyState(
+            icon: PhosphorIconsFill.question,
+            title: 'No FAQs yet',
+            subtitle: 'Add a question and answer to show it on the site.',
+          )
+        else
+          for (final faq in _faqs) ...[
+            AdminCard(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _iconTile(PhosphorIconsFill.question),
+                  const SizedBox(width: AppSpacing.s100),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(faq.question, style: AppText.cardTitle),
+                        if (faq.answer.isNotEmpty) ...[
+                          const SizedBox(height: AppSpacing.s50),
+                          Text(faq.answer, style: AppText.bodySm),
+                        ],
+                        const SizedBox(height: AppSpacing.s50),
+                        Text('Position: ${faq.position}',
+                            style: AppText.caption),
+                      ],
+                    ),
+                  ),
+                  Switch(
+                    value: faq.visible,
+                    activeColor: AppColors.accent,
+                    onChanged: (v) => _toggleFaq(faq, v),
+                  ),
+                  IconButton(
+                    onPressed: () => _showFaqDialog(existing: faq),
+                    icon: const Icon(PhosphorIconsFill.pencilSimple,
+                        size: AppIcons.size),
+                    tooltip: 'Edit FAQ',
+                  ),
+                  IconButton(
+                    onPressed: () => _deleteFaq(faq),
+                    icon: const Icon(PhosphorIconsFill.trash,
+                        size: AppIcons.size, color: AppColors.bad),
+                    tooltip: 'Delete FAQ',
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.s100),
+          ],
+      ],
+    );
+  }
+}
