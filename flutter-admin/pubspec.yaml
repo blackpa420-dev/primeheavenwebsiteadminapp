@@ -1,0 +1,50 @@
+name: prime_heaven_admin
+description: "Prime Heaven Admin — native Flutter console for the Prime Heaven shop. Talks directly to the Supabase backend (PostgREST, anon key, no sign-in). No website hosting needed."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+  flutter: ">=3.22.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Plain HTTP to Supabase PostgREST (no supabase_flutter: the web admin
+  # uses raw PostgREST calls and this keeps the exact same requests).
+  http: ^1.2.0
+  # Phosphor solid filled icons (design rule: one icon set, solid fill).
+  phosphor_flutter: ^2.0.1
+  # WhatsApp deep links for stock alerts / abandoned carts.
+  url_launcher: ^6.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/store-logo.webp
+  fonts:
+    - family: Manrope
+      fonts:
+        - asset: assets/fonts/manrope-500.ttf
+          weight: 500
+        - asset: assets/fonts/manrope-600.ttf
+          weight: 600
+        - asset: assets/fonts/manrope-700.ttf
+          weight: 700
+        - asset: assets/fonts/manrope-800.ttf
+          weight: 800
+    - family: Newsreader
+      fonts:
+        - asset: assets/fonts/newsreader-600.ttf
+          weight: 600
+        - asset: assets/fonts/newsreader-700.ttf
+          weight: 700
+    - family: GeistMono
+      fonts:
+        - asset: assets/fonts/geist-mono-500.ttf
+          weight: 500
