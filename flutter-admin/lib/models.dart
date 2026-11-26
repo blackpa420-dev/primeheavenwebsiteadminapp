@@ -60,7 +60,7 @@ class Category {
   final String nameBn;
   final String image;
   final int position;
-  final bool visible;
+  bool visible;
   int productCount = 0; // filled client-side, not a DB column
 
   Category({
@@ -147,8 +147,10 @@ class Product {
   final String sku;
   final String status; // active | hidden | out_of_stock
   final bool sizeGuideOn;
+  final bool sizeGuide;
   final String description;
   final String image;
+  final String videoUrl;
   final List<String> gallery;
   final List<Map<String, dynamic>> colors;
   final List<String> sizes;
@@ -177,8 +179,10 @@ class Product {
     required this.sku,
     this.status = 'active',
     this.sizeGuideOn = false,
+    this.sizeGuide = false,
     this.description = '',
     this.image = '',
+    this.videoUrl = '',
     this.gallery = const [],
     this.colors = const [],
     this.sizes = const [],
@@ -207,8 +211,10 @@ class Product {
         sku: _asString(j['sku']),
         status: _asString(j['status'], 'active'),
         sizeGuideOn: _asBool(j['size_guide_on']),
+        sizeGuide: _asBool(j['size_guide_on']),
         description: _asString(j['description']),
         image: _asString(j['image']),
+        videoUrl: _asString(j['video_url']),
         gallery: _asList<String>(j['gallery'], (e) => e.toString()),
         colors: _asList<Map<String, dynamic>>(j['colors'], _asMap),
         sizes: _asList<String>(j['sizes'], (e) => e.toString()),
@@ -234,9 +240,10 @@ class Product {
         'stock': stock,
         'sku': sku,
         'status': status,
-        'size_guide_on': sizeGuideOn,
+        'size_guide_on': sizeGuide,
         'description': description,
         'image': image,
+        'video_url': videoUrl,
         'gallery': gallery,
         'colors': colors,
         'sizes': sizes,
@@ -544,7 +551,7 @@ class DeliveryZone {
   final String timeText;
   final int freeThreshold;
 
-  DeliveryZone({
+  const DeliveryZone({
     this.id,
     required this.zone,
     required this.charge,
