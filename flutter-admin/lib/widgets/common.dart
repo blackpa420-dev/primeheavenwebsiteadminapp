@@ -7,7 +7,7 @@
 // the app opens straight into the console (Jabir's decision).
 
 import 'package:flutter/material.dart';
-import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../supabase_client.dart';
 import '../theme.dart';
 
