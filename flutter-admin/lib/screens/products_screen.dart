@@ -7,6 +7,9 @@
 // slug, meta title/description), CSV bulk import, delete.
 // Sold count is shown read-only — it is derived from orders, never edited.
 
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../models.dart';
@@ -81,50 +84,195 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   Future<void> _importCsv() async {
-    final controller = TextEditingController();
+    String? fileName;
+    String? csvText;
+    String? fileError;
+    var found = 0;
+
+    int countProductLines(String text) {
+      var n = 0;
+      for (final raw in text.split('\n')) {
+        final parts = raw.trim().split(',').map((e) => e.trim()).toList();
+        if (parts.isEmpty || parts[0].isEmpty) continue;
+        if (parts[0].toLowerCase() == 'name') continue; // header
+        if (parts.length >= 5) n++;
+      }
+      return n;
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Import products (CSV)',
-            style: AppTextStyles.sectionTitle),
-        content: SizedBox(
-          width: 480,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'One product per line: name, category slug, price, old price, stock.',
-                style: AppTextStyles.bodySmall,
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              TextField(
-                controller: controller,
-                maxLines: 8,
-                decoration: const InputDecoration(
-                  hintText:
-                      'Jamndani Saree, jamdani, 4500, 6000, 12',
+      builder: (ctx) => StatefulBuilder(
+        builder: (dctx, setDialogState) {
+          Future<void> pickFile() async {
+            final result = await FilePicker.platform.pickFiles(
+              type: FileType.custom,
+              allowedExtensions: ['csv'],
+              withData: true,
+            );
+            if (result == null || result.files.isEmpty) return;
+            final picked = result.files.single;
+            final bytes = picked.bytes;
+            if (bytes == null) {
+              setDialogState(() {
+                fileName = null;
+                csvText = null;
+                found = 0;
+                fileError = 'Could not read this file. Try another one.';
+              });
+              return;
+            }
+            try {
+              final text = utf8.decode(bytes);
+              final n = countProductLines(text);
+              setDialogState(() {
+                fileName = picked.name;
+                csvText = text;
+                found = n;
+                fileError =
+                    n == 0 ? 'No product lines found in this file.' : null;
+              });
+            } catch (_) {
+              setDialogState(() {
+                fileName = null;
+                csvText = null;
+                found = 0;
+                fileError = 'This file is not a readable CSV file.';
+              });
+            }
+          }
+
+          final preview = csvText == null
+              ? <String>[]
+              : csvText!
+                  .split('\n')
+                  .map((l) => l.trim())
+                  .where((l) => l.isNotEmpty)
+                  .take(3)
+                  .toList();
+
+          return AlertDialog(
+            title: const Text('Import products (CSV)',
+                style: AppTextStyles.sectionTitle),
+            content: SingleChildScrollView(
+              child: SizedBox(
+                width: 480,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Pick a CSV file from your device. One product per line: name, category slug, price, old price, stock.',
+                      style: AppTextStyles.bodySmall,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    InkWell(
+                      onTap: pickFile,
+                      borderRadius: BorderRadius.circular(AppRadii.md),
+                      child: Container(
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        decoration: BoxDecoration(
+                          color: AppColors.raised,
+                          borderRadius:
+                              BorderRadius.circular(AppRadii.md),
+                          border: Border.all(color: AppColors.faint),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(PhosphorIconsFill.file,
+                                size: 28, color: AppColors.accent),
+                            const SizedBox(width: AppSpacing.sm),
+                            Expanded(
+                              child: fileName == null
+                                  ? const Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text('Choose CSV file',
+                                            style:
+                                                AppTextStyles.bodyBold),
+                                        Text(
+                                            'Tap to pick a .csv from your device',
+                                            style:
+                                                AppTextStyles.bodySmall),
+                                      ],
+                                    )
+                                  : Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(fileName!,
+                                            style:
+                                                AppTextStyles.bodyBold,
+                                            maxLines: 1,
+                                            overflow:
+                                                TextOverflow.ellipsis),
+                                        Text('$found products found',
+                                            style:
+                                                AppTextStyles.bodySmall),
+                                      ],
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (fileError != null) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(fileError!,
+                          style: AppTextStyles.caption
+                              .copyWith(color: AppColors.bad)),
+                    ],
+                    if (preview.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Container(
+                        padding: const EdgeInsets.all(AppSpacing.sm),
+                        decoration: BoxDecoration(
+                          color: AppColors.raised,
+                          borderRadius:
+                              BorderRadius.circular(AppRadii.md),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final line in preview)
+                              Text(
+                                line,
+                                style: AppTextStyles.caption.copyWith(
+                                    fontFamily: 'GeistMono'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dctx).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: (csvText != null && found > 0)
+                    ? () => Navigator.of(dctx).pop(true)
+                    : null,
+                child: const Text('Import'),
+              ),
             ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Import'),
-          ),
-        ],
+          );
+        },
       ),
     );
-    if (confirmed != true || controller.text.trim().isEmpty) return;
+    if (confirmed != true || csvText == null || csvText!.trim().isEmpty) {
+      return;
+    }
     try {
       final (imported, skipped) =
-          await AdminApi.bulkImportProducts(controller.text);
+          await AdminApi.bulkImportProducts(csvText!);
       if (!mounted) return;
       showSuccess(
           context, 'Imported $imported products ($skipped skipped)');
