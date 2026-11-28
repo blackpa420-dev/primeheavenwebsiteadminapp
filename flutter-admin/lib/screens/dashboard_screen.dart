@@ -5,6 +5,16 @@
 // order_items — never from products.sold_count), low stock, sales by
 // category, payments breakdown, recent orders. All numbers are computed
 // client-side by AdminApi.getDashboard().
+//
+// Dashboard fixes (2026-11-28, same 4 as the web fix): the Day/Week/Month
+// range control lives inside the Sales card as a full-width 3-segment
+// control (selected = brand violet + white text) so the header row can
+// never overflow; pull-to-refresh (RefreshIndicator) + skeleton loading
+// instead of the full-screen spinner and the manual refresh button;
+// stat cards are 2 columns even on phones; chart labels never wrap
+// vertically and an all-zero range shows an empty state.
+
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
@@ -34,6 +44,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _load() async {
+    // First load and every refresh show the skeleton, never the old
+    // full-screen spinner. A failed refresh keeps the old data visible
+    // and reports the failure as a snackbar instead of wiping the page.
+    final hadData = _data != null;
     setState(() {
       _loading = true;
       _error = null;
@@ -51,6 +65,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _error = e is SupabaseException ? e.message : e.toString();
         _loading = false;
       });
+      if (hadData) showError(context, e);
     }
   }
 
@@ -60,72 +75,112 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _load();
   }
 
+  /// '৳12,450 revenue · 8 orders · Last 14 days' — the clear summary line
+  /// under the range control (replaces the old overflowed text).
+  String _rangeSummary(DashboardData data) {
+    final revenue = data.chart.fold<int>(0, (a, p) => a + p.revenue);
+    final orders = data.chart.fold<int>(0, (a, p) => a + p.orders);
+    final rangeLabel = _range == 'week'
+        ? 'Last 8 weeks'
+        : _range == 'month'
+            ? 'Last 6 months'
+            : 'Last 14 days';
+    return '${formatTaka(revenue)} revenue · $orders orders · $rangeLabel';
+  }
+
+  /// True when the range has no sales at all: the chart would be flat
+  /// 2px bars in a big empty box, so the card shows an empty state.
+  bool _chartIsEmpty(DashboardData data) {
+    if (data.chart.isEmpty) return true;
+    final maxRevenue = data.chart
+        .map((p) => p.revenue)
+        .fold<int>(0, (a, b) => a > b ? a : b);
+    final totalOrders = data.chart.fold<int>(0, (a, p) => a + p.orders);
+    return maxRevenue == 0 && totalOrders == 0;
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const LoadingView();
-    if (_error != null) {
-      return ErrorView(message: _error!, onRetry: _load);
-    }
-    final data = _data!;
     final width = MediaQuery.of(context).size.width;
-    final statColumns = width > 1100 ? 4 : (width > 700 ? 2 : 1);
-    final twoCol = width > 900;
+    final mq = MediaQuery.of(context);
+    final isWide = width >= 900;
+    // The dashboard lives inside the scaffold's SingleChildScrollView
+    // (common.dart, untouched by this change). A RefreshIndicator must
+    // wrap a scrollable, so the dashboard brings its own ListView sized
+    // to exactly the visible height: the outer scroll view then has
+    // nothing to scroll, and this ListView is the one scrollable, so
+    // pull-to-refresh works.
+    final chrome = isWide ? 72.0 : kToolbarHeight + mq.padding.top;
+    final listHeight =
+        math.max(240.0, mq.size.height - chrome - AppSpacing.page * 2);
+    // Two stat columns even on phones (390px): 4 compact cards in 2 rows.
+    final statColumns = width > 1100 ? 4 : 2;
+    final twoCol = isWide;
+    final contentWidth = width - AppSpacing.page * 2;
+    final statCardWidth =
+        (contentWidth - AppSpacing.md * (statColumns - 1)) / statColumns;
+    // Compact cards are ~124px tall (label + value + 2-line delta).
+    final statAspect = statCardWidth / 124;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Range selector.
-        Row(
-          children: [
-            const Text('Sales', style: AppTextStyles.sectionTitle),
-            const Spacer(),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'day', label: Text('Day')),
-                ButtonSegment(value: 'week', label: Text('Week')),
-                ButtonSegment(value: 'month', label: Text('Month')),
-              ],
-              selected: {_range},
-              onSelectionChanged: (s) => _setRange(s.first),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            IconButton(
-              onPressed: _load,
-              icon: const Icon(PhosphorIconsBold.arrowClockwise),
-              tooltip: 'Refresh',
-            ),
-          ],
+    final List<Widget> children;
+    if (_loading || (_error != null && _data == null)) {
+      // First load, refresh, or a failed first load: skeleton (or the
+      // error view with retry) — never the old full-screen spinner.
+      children = _error != null && _data == null
+          ? [ErrorView(message: _error!, onRetry: _load)]
+          : _skeletonChildren(statColumns, statAspect);
+    } else {
+      children =
+          _dashboardChildren(_data!, statColumns, statAspect, twoCol);
+    }
+
+    return SizedBox(
+      height: listHeight,
+      child: RefreshIndicator(
+        onRefresh: _load,
+        color: AppColors.accent,
+        backgroundColor: AppColors.surface,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: children,
         ),
-        const SizedBox(height: AppSpacing.md),
-        // Stat cards.
-        GridView.count(
-          crossAxisCount: statColumns,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: AppSpacing.md,
-          crossAxisSpacing: AppSpacing.md,
-          childAspectRatio: 2.4,
-          children: [
-            StatCard(
+      ),
+    );
+  }
+
+  /// The loaded dashboard, as ListView children.
+  List<Widget> _dashboardChildren(DashboardData data, int statColumns,
+      double statAspect, bool twoCol) {
+    return [
+      // Stat cards.
+      GridView.count(
+        crossAxisCount: statColumns,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: AppSpacing.md,
+        crossAxisSpacing: AppSpacing.md,
+        childAspectRatio: statAspect,
+        children: [
+            _CompactStatCard(
               label: 'Orders today',
               value: '${data.ordersToday}',
               delta:
                   '${data.ordersChangePct >= 0 ? '+' : ''}${data.ordersChangePct.toStringAsFixed(0)}% vs yesterday',
               icon: PhosphorIconsFill.receipt,
             ),
-            StatCard(
+            _CompactStatCard(
               label: 'Revenue today',
               value: formatTaka(data.revenueToday),
               delta: 'Excludes cancelled orders',
               icon: PhosphorIconsFill.currencyInr,
             ),
-            StatCard(
+            _CompactStatCard(
               label: 'Pending orders',
               value: '${data.pendingCount}',
               delta: 'Needs confirmation',
               icon: PhosphorIconsFill.clock,
             ),
-            StatCard(
+            _CompactStatCard(
               label: 'Low stock',
               value: '${data.lowStockCount}',
               delta: 'At or below threshold',
@@ -135,7 +190,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ],
         ),
         const SizedBox(height: AppSpacing.lg),
-        // Sales chart.
+        // Sales chart. The range control lives inside this card as a
+        // full-width 3-segment row, so the header can never overflow.
         AdminCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -144,14 +200,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 title: 'Sales',
                 subtitle: 'Revenue and orders for the selected range',
               ),
-              if (data.chart.isEmpty)
+              _RangeSelector(range: _range, onChanged: _setRange),
+              const SizedBox(height: AppSpacing.sm),
+              Text(_rangeSummary(data), style: AppTextStyles.caption),
+              const SizedBox(height: AppSpacing.md),
+              if (_chartIsEmpty(data))
                 const EmptyState(
                   icon: PhosphorIconsFill.chartBar,
-                  title: 'No sales yet',
-                  subtitle: 'Sales will appear here once orders come in.',
+                  title: 'No sales in this range yet',
+                  subtitle:
+                      'No orders came in during this range. Try another range.',
                 )
-              else
+              else ...[
                 _BarChart(points: data.chart),
+                const SizedBox(height: AppSpacing.sm),
+                const Text(
+                  'Bars show revenue · the number under each bar is the order count.',
+                  style: AppTextStyles.caption,
+                ),
+              ],
             ],
           ),
         ),
@@ -262,8 +329,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ),
         ),
-      ],
-    );
+      ];
+    }
+
+  /// Skeleton layout shown on first load and during refresh: grey
+  /// placeholder blocks matching the stat cards, chart card and
+  /// pipeline card shapes.
+  List<Widget> _skeletonChildren(int statColumns, double statAspect) {
+    return [
+      GridView.count(
+        crossAxisCount: statColumns,
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        mainAxisSpacing: AppSpacing.md,
+        crossAxisSpacing: AppSpacing.md,
+        childAspectRatio: statAspect,
+        children: const [
+          _SkeletonStatCard(),
+          _SkeletonStatCard(),
+          _SkeletonStatCard(),
+          _SkeletonStatCard(),
+        ],
+      ),
+      const SizedBox(height: AppSpacing.lg),
+      const AdminCard(child: _SkeletonSalesCard()),
+      const SizedBox(height: AppSpacing.lg),
+      const AdminCard(child: _SkeletonPipelineCard()),
+    ];
   }
 }
 
@@ -290,7 +382,11 @@ class _PipelineChip extends StatelessWidget {
 }
 
 /// Simple bar chart drawn with plain Containers — no chart package.
-/// Bars show revenue; the order count sits under each label.
+/// Bars show revenue; the number under each bar is the order count
+/// (explained by the legend line in the Sales card). Labels never wrap:
+/// on the 14-point day range only the day number is shown, and only
+/// every 3rd label, so nothing truncates to '1...' or breaks into
+/// 'or / de / rs' the way '12 orders' did in a ~20px column.
 class _BarChart extends StatelessWidget {
   final List<ChartPoint> points;
   const _BarChart({required this.points});
@@ -299,12 +395,22 @@ class _BarChart extends StatelessWidget {
   Widget build(BuildContext context) {
     final maxRevenue =
         points.map((p) => p.revenue).fold<int>(0, (a, b) => a > b ? a : b);
+    // Narrow columns (day range = 14 points) cannot fit '28/11': show
+    // the day number only, and only every 3rd label. Week ('W1') and
+    // month ('11/26') labels are short enough to show for every point.
+    final labelStep = points.length > 10 ? 3 : 1;
+    String shortLabel(ChartPoint p) {
+      if (points.length <= 10) return p.label;
+      final slash = p.label.indexOf('/');
+      return slash > 0 ? p.label.substring(0, slash) : p.label;
+    }
+
     return SizedBox(
       height: 200,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          for (final p in points)
+          for (var i = 0; i < points.length; i++)
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 3),
@@ -312,14 +418,19 @@ class _BarChart extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
                     Text(
-                      p.revenue > 0 ? formatCompact(p.revenue) : '',
+                      points[i].revenue > 0
+                          ? formatCompact(points[i].revenue)
+                          : '',
                       style: AppTextStyles.caption,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 4),
                     Container(
                       height: maxRevenue == 0
                           ? 2
-                          : (p.revenue / maxRevenue * 120)
+                          : (points[i].revenue / maxRevenue * 120)
                               .clamp(2.0, 120.0),
                       decoration: BoxDecoration(
                         color: AppColors.accent,
@@ -329,18 +440,262 @@ class _BarChart extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    Text(p.label,
-                        style: AppTextStyles.caption,
-                        overflow: TextOverflow.ellipsis),
-                    Text('${p.orders} orders',
-                        style: AppTextStyles.caption
-                            .copyWith(color: AppColors.faint)),
+                    Text(
+                      (i % labelStep == 0 || i == points.length - 1)
+                          ? shortLabel(points[i])
+                          : '',
+                      style: AppTextStyles.caption,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      '${points[i].orders}',
+                      style: AppTextStyles.caption
+                          .copyWith(color: AppColors.faint),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ],
                 ),
               ),
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Full-width Day / Week / Month control. Custom-built (not
+/// SegmentedButton) so the selected segment's colours are explicit:
+/// brand violet background with white text and check — the old
+/// SegmentedButton rendered black text on its dark selected segment.
+class _RangeSelector extends StatelessWidget {
+  final String range;
+  final ValueChanged<String> onChanged;
+  const _RangeSelector({required this.range, required this.onChanged});
+
+  static const _options = [
+    ('day', 'Day'),
+    ('week', 'Week'),
+    ('month', 'Month'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        border: Border.all(color: AppColors.hairline),
+      ),
+      child: Row(
+        children: [
+          for (final option in _options)
+            Expanded(child: _segment(option.$1, option.$2)),
+        ],
+      ),
+    );
+  }
+
+  Widget _segment(String value, String label) {
+    final selected = value == range;
+    return InkWell(
+      onTap: () => onChanged(value),
+      borderRadius: BorderRadius.circular(AppRadii.pill),
+      child: Container(
+        height: 40,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? AppColors.accent : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (selected)
+              const Icon(PhosphorIconsBold.check,
+                  size: 16, color: Colors.white),
+            if (selected) const SizedBox(width: 4),
+            Text(
+              label,
+              style: AppTextStyles.label.copyWith(
+                color: selected ? Colors.white : AppColors.ink,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact version of the shared StatCard (which lives in common.dart
+/// and cannot change here): smaller padding, and on narrow cards
+/// (~171px on a 390px phone) a smaller icon tile and value size so
+/// nothing clips. Content: label + big value + delta line + icon tile.
+class _CompactStatCard extends StatelessWidget {
+  final String label;
+  final String value;
+  final String? delta;
+  final IconData icon;
+  final Color? iconColor;
+  const _CompactStatCard({
+    super.key,
+    required this.label,
+    required this.value,
+    this.delta,
+    required this.icon,
+    this.iconColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return AdminCard(
+      padding: const EdgeInsets.all(12),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 200;
+          final tile = narrow ? 32.0 : AppSpacing.iconTile;
+          final iconSize = narrow ? 20.0 : AppSpacing.iconSize;
+          final valueStyle = narrow
+              ? AppTextStyles.statValue
+                  .copyWith(fontSize: 22, height: 26 / 22)
+              : AppTextStyles.statValue;
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(label,
+                        style: AppTextStyles.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                    const SizedBox(height: 4),
+                    Text(value,
+                        style: valueStyle,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis),
+                    if (delta != null) ...[
+                      const SizedBox(height: 4),
+                      Text(delta!,
+                          style: AppTextStyles.caption,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                width: tile,
+                height: tile,
+                decoration: BoxDecoration(
+                  color: AppColors.accentSoft,
+                  borderRadius: BorderRadius.circular(AppRadii.md),
+                ),
+                child: Icon(icon,
+                    size: iconSize, color: iconColor ?? AppColors.accent),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Grey placeholder block for the skeleton layout.
+class _SkeletonBlock extends StatelessWidget {
+  final double height;
+  final double widthFactor;
+  const _SkeletonBlock({required this.height, this.widthFactor = 1});
+
+  @override
+  Widget build(BuildContext context) {
+    return FractionallySizedBox(
+      alignment: Alignment.centerLeft,
+      widthFactor: widthFactor,
+      child: Container(
+        height: height,
+        decoration: BoxDecoration(
+          color: AppColors.raised,
+          borderRadius: BorderRadius.circular(AppRadii.sm),
+        ),
+      ),
+    );
+  }
+}
+
+class _SkeletonStatCard extends StatelessWidget {
+  const _SkeletonStatCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const AdminCard(
+      padding: EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SkeletonBlock(height: 14, widthFactor: 0.6),
+          SizedBox(height: 8),
+          _SkeletonBlock(height: 26, widthFactor: 0.5),
+          SizedBox(height: 8),
+          _SkeletonBlock(height: 12, widthFactor: 0.8),
+        ],
+      ),
+    );
+  }
+}
+
+class _SkeletonSalesCard extends StatelessWidget {
+  const _SkeletonSalesCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _SkeletonBlock(height: 20, widthFactor: 0.4),
+        SizedBox(height: 8),
+        _SkeletonBlock(height: 14, widthFactor: 0.7),
+        SizedBox(height: 16),
+        _SkeletonBlock(height: 40),
+        SizedBox(height: 16),
+        _SkeletonBlock(height: 140),
+      ],
+    );
+  }
+}
+
+class _SkeletonPipelineCard extends StatelessWidget {
+  const _SkeletonPipelineCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SkeletonBlock(height: 20, widthFactor: 0.45),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: const [
+            SizedBox(
+                width: 120, child: _SkeletonBlock(height: 32)),
+            SizedBox(
+                width: 140, child: _SkeletonBlock(height: 32)),
+            SizedBox(
+                width: 110, child: _SkeletonBlock(height: 32)),
+          ],
+        ),
+      ],
     );
   }
 }
