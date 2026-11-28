@@ -9,7 +9,7 @@
 
 import 'dart:convert';
 
-import 'package:file_picker/file_picker.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../models.dart';
@@ -105,24 +105,14 @@ class _ProductsScreenState extends State<ProductsScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (dctx, setDialogState) {
           Future<void> pickFile() async {
-            final result = await FilePicker.platform.pickFiles(
-              type: FileType.custom,
-              allowedExtensions: ['csv'],
-              withData: true,
+            final XFile? picked = await openFile(
+              acceptedTypeGroups: const <XTypeGroup>[
+                XTypeGroup(label: 'CSV', extensions: <String>['csv']),
+              ],
             );
-            if (result == null || result.files.isEmpty) return;
-            final picked = result.files.single;
-            final bytes = picked.bytes;
-            if (bytes == null) {
-              setDialogState(() {
-                fileName = null;
-                csvText = null;
-                found = 0;
-                fileError = 'Could not read this file. Try another one.';
-              });
-              return;
-            }
+            if (picked == null) return;
             try {
+              final bytes = await picked.readAsBytes();
               final text = utf8.decode(bytes);
               final n = countProductLines(text);
               setDialogState(() {
