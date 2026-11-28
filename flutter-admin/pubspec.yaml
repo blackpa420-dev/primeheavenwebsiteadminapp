@@ -22,10 +22,12 @@ dependencies:
   # WhatsApp deep links for stock alerts / abandoned carts.
   url_launcher: ^6.3.0
   # Pick a file from the device (CSV bulk import uses the system picker).
-  # 10.3.11, not 8.x: 8.x hardcodes compileSdk 34 in its own build.gradle,
-  # which fails the flutter_plugin_android_lifecycle metadata check
-  # (it needs compileSdk 36+). 10.3.11 uses flutter.compileSdkVersion (36).
-  file_picker: ^10.3.11
+  # Pinned to exactly 10.3.10: 8.x hardcodes compileSdk 34 in its own
+  # build.gradle, which fails the flutter_plugin_android_lifecycle metadata
+  # check (it needs compileSdk 36+); 10.3.3+ uses flutter.compileSdkVersion
+  # (36 on Flutter 3.50.1). 10.3.11 is retracted on pub.dev, so pin the
+  # highest non-retracted 10.x with the fix.
+  file_picker: 10.3.10
 
 dev_dependencies:
   flutter_test:
