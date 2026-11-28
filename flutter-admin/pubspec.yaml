@@ -21,6 +21,8 @@ dependencies:
   phosphoricons_flutter: ^1.1.0
   # WhatsApp deep links for stock alerts / abandoned carts.
   url_launcher: ^6.3.0
+  # Pick a file from the device (CSV bulk import uses the system picker).
+  file_picker: ^8.1.0
 
 dev_dependencies:
   flutter_test:
