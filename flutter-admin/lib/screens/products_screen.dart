@@ -71,6 +71,15 @@ class _ProductsScreenState extends State<ProductsScreen> {
     }
   }
 
+  /// Display name for a category slug ("Innerwear > Gents Items"
+  /// instead of the raw "innerwear-gents-items" slug in list rows).
+  String _categoryName(String slug) {
+    for (final c in _categories) {
+      if (c.slug == slug) return c.nameEn;
+    }
+    return slug;
+  }
+
   Future<void> _openForm({Product? product}) async {
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
@@ -339,6 +348,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 for (var i = 0; i < _products.length; i++) ...[
                   _ProductRow(
                     product: _products[i],
+                    categoryName: _categoryName(_products[i].category),
                     onTap: () => _openForm(product: _products[i]),
                   ),
                   if (i < _products.length - 1)
@@ -354,8 +364,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
 class _ProductRow extends StatelessWidget {
   final Product product;
+  final String categoryName;
   final VoidCallback onTap;
-  const _ProductRow({required this.product, required this.onTap});
+  const _ProductRow({
+    required this.product,
+    required this.categoryName,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -370,44 +385,36 @@ class _ProductRow extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppRadii.md),
         ),
         clipBehavior: Clip.antiAlias,
-        child: product.image.isEmpty
-            ? const Icon(PhosphorIconsFill.package,
-                size: 28, color: AppColors.faint)
-            : Image.asset(
-                product.image,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => const Icon(
-                    PhosphorIconsFill.package,
-                    size: 28,
-                    color: AppColors.faint),
-              ),
+        child: AppThumb(src: product.image),
       ),
       title: Text(product.nameEn,
           style: AppTextStyles.bodyBold,
           maxLines: 1,
           overflow: TextOverflow.ellipsis),
       subtitle: Text(
-        '${product.sku} · ${product.category} · ${product.soldCount} sold',
+        '${product.sku} · $categoryName · ${product.soldCount} sold',
         style: AppTextStyles.bodySmall,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
       ),
-      trailing: Row(
+      // Price and stock are stacked (not side by side): the old
+      // side-by-side trailing was ~190px wide and squeezed the
+      // name/subtitle column to ~90px, so names wrapped one character
+      // per line and cards grew huge.
+      trailing: Column(
         mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(formatTaka(product.price),
-                  style: AppTextStyles.bodyBold),
-              if (product.oldPrice > product.price)
-                Text(
-                  '${formatTaka(product.oldPrice)} · ${product.discountPct}% off',
-                  style: AppTextStyles.caption
-                      .copyWith(color: AppColors.good),
-                ),
-            ],
-          ),
-          const SizedBox(width: AppSpacing.sm),
+          Text(formatTaka(product.price),
+              style: AppTextStyles.bodyBold),
+          if (product.oldPrice > product.price)
+            Text(
+              '${formatTaka(product.oldPrice)} · ${product.discountPct}% off',
+              style: AppTextStyles.caption
+                  .copyWith(color: AppColors.good),
+            ),
+          const SizedBox(height: 4),
           Container(
             padding:
                 const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -741,10 +748,11 @@ class _ProductFormPageState extends State<ProductFormPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const FieldLabel('Name (English)', required: true),
-                AppTextField(controller: _nameEn, hint: 'Jamdani Saree'),
+                AppTextField(
+                    controller: _nameEn, hint: 'Product name in English'),
                 const SizedBox(height: AppSpacing.md),
                 const FieldLabel('Name (Bangla)'),
-                AppTextField(controller: _nameBn, hint: 'জামদানি শাড়ি'),
+                AppTextField(controller: _nameBn, hint: 'বাংলা নাম লিখুন'),
                 const SizedBox(height: AppSpacing.md),
                 Row(
                   children: [
@@ -755,6 +763,10 @@ class _ProductFormPageState extends State<ProductFormPage> {
                           const FieldLabel('Category', required: true),
                           DropdownButtonFormField<String>(
                             value: _category,
+                            // Without this the button sizes itself to its
+                            // longest item ("Innerwear > Gents Items") and
+                            // the row overflows the screen on phones.
+                            isExpanded: true,
                             items: [
                               for (final c in widget.categories)
                                 DropdownMenuItem(
@@ -778,6 +790,7 @@ class _ProductFormPageState extends State<ProductFormPage> {
                           const FieldLabel('Status'),
                           DropdownButtonFormField<String>(
                             value: _status,
+                            isExpanded: true,
                             items: const [
                               DropdownMenuItem(
                                   value: 'active',
@@ -863,10 +876,10 @@ class _ProductFormPageState extends State<ProductFormPage> {
                   ),
                 ],
                 const SizedBox(height: AppSpacing.md),
-                const FieldLabel('Photo (bundled asset path)'),
+                const FieldLabel('Photo (image URL)'),
                 AppTextField(
                   controller: _image,
-                  hint: 'assets/images/products/jamdani-1.webp',
+                  hint: 'https://…',
                 ),
                 const SizedBox(height: AppSpacing.md),
                 const FieldLabel('Video URL'),
