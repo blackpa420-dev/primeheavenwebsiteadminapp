@@ -181,18 +181,12 @@ class _CategoryCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(AppRadii.md),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: category.image.isEmpty
-                    ? const Icon(PhosphorIconsFill.squaresFour,
-                        size: AppSpacing.iconSize,
-                        color: AppColors.accent)
-                    : Image.asset(
-                        category.image,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const Icon(
-                            PhosphorIconsFill.squaresFour,
-                            size: AppSpacing.iconSize,
-                            color: AppColors.accent),
-                      ),
+                child: AppThumb(
+                  src: category.image,
+                  iconSize: AppSpacing.iconSize,
+                  fallbackIcon: PhosphorIconsFill.squaresFour,
+                  fallbackColor: AppColors.accent,
+                ),
               ),
               const Spacer(),
               IconButton(
