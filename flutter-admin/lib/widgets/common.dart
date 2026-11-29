@@ -737,3 +737,44 @@ String paymentMethodLabel(String method) {
       return method;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Thumbnails: an image source is either a bundled asset path
+// (assets/...) or a remote URL (http...). Imported products and
+// Supabase rows carry remote URLs — Image.asset cannot load those
+// (it fails silently to the placeholder), so remote URLs go through
+// Image.network instead. Empty source shows the fallback icon.
+// ---------------------------------------------------------------------------
+
+class AppThumb extends StatelessWidget {
+  final String src;
+  final double iconSize;
+  final IconData fallbackIcon;
+  final Color fallbackColor;
+  const AppThumb({
+    super.key,
+    required this.src,
+    this.iconSize = 28,
+    this.fallbackIcon = PhosphorIconsFill.package,
+    this.fallbackColor = AppColors.faint,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback =
+        Icon(fallbackIcon, size: iconSize, color: fallbackColor);
+    if (src.isEmpty) return fallback;
+    if (src.startsWith('http')) {
+      return Image.network(
+        src,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => fallback,
+      );
+    }
+    return Image.asset(
+      src,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => fallback,
+    );
+  }
+}
