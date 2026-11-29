@@ -203,53 +203,381 @@ class AdminApi {
     await Supa.delete('products', 'id', id);
   }
 
-  /// CSV bulk import. Lines: name, category slug, price, old price, stock.
-  /// Header line is skipped. Returns (imported, skipped).
+  /// CSV bulk import that reads the FILE's own format instead of demanding
+  /// one fixed column order.
+  ///
+  /// 1. A real CSV parser: quoted fields, commas inside quotes, escaped
+  ///    quotes (""), \r\n and \n endings, newlines inside quoted fields.
+  /// 2. Header auto-detect: the first row's column NAMES are matched
+  ///    (name, price, stock, category, compare price / old price, sku,
+  ///    description, images, meta title/description). Any order, any
+  ///    extra columns. If the file has no header row, the old simple
+  ///    format is assumed: name, category slug, price, old price, stock.
+  /// 3. Categories are resolved by slug, then by display name; a missing
+  ///    category is created from the file's own name (so an export file
+  ///    just works). A file with no category column lands in "General".
+  /// 4. Old price comes from compare price when present, otherwise the
+  ///    price itself (no discount) — a missing old price no longer
+  ///    rejects the row. Missing stock defaults to 0.
+  /// 5. Images: first URL becomes the product image, all URLs the
+  ///    gallery. Description is stored as plain text (HTML stripped).
+  /// Variants (size/colour rows) are NOT imported by this pass — the
+  /// product imports with its base price/stock.
+  /// Returns (imported, skipped).
   static Future<(int, int)> bulkImportProducts(String csv) async {
+    final rows = parseCsvRows(csv);
+    final preview = _csvLayout(rows);
+    final cols = preview.$1;
+    final data = preview.$2;
+    if (cols.isEmpty || data.isEmpty) return (0, 0);
+
     final categories = await listCategories();
-    final slugs = categories.map((c) => c.slug).toSet();
+    final bySlug = {for (final c in categories) c.slug: c};
+    final byName = {
+      for (final c in categories) c.nameEn.toLowerCase(): c,
+    };
     var imported = 0;
     var skipped = 0;
-    for (final rawLine in csv.split('\n')) {
-      final line = rawLine.trim();
-      if (line.isEmpty) continue;
-      final parts = line.split(',').map((e) => e.trim()).toList();
-      if (parts.isEmpty) continue;
-      if (parts[0].toLowerCase() == 'name') continue; // header
-      if (parts.length < 5 || !slugs.contains(parts[1])) {
+    for (final row in data) {
+      final name = _csvCell(row, cols['name']);
+      final price = _parseMoney(_csvCell(row, cols['price']));
+      if (name.isEmpty || price == null) {
         skipped++;
         continue;
       }
-      final price = int.tryParse(parts[2]);
-      final oldPrice = int.tryParse(parts[3]);
-      final stock = int.tryParse(parts[4]);
-      if (price == null || oldPrice == null || stock == null) {
+      final oldPrice = _parseMoney(_csvCell(row, cols['oldPrice'])) ?? price;
+      final stockText = _csvCell(row, cols['stock']);
+      final stock = stockText.isEmpty ? 0 : _parseInt(stockText);
+      if (stock == null) {
         skipped++;
         continue;
       }
       try {
+        final categorySlug = await _resolveImportCategory(
+          _csvCell(row, cols['category']),
+          categories,
+          bySlug,
+          byName,
+        );
         final id = await nextProductId();
-        final slug = slugFor(parts[0], id);
+        final slug = slugFor(name, id);
         final existing = await Supa.getOne('products', 'slug', slug);
-        final finalSlug =
-            existing == null ? slug : '$slug-$id';
-        await Supa.insert('products', {
+        final finalSlug = existing == null ? slug : '$slug-$id';
+        final imageUrls = _csvImageUrls(_csvCell(row, cols['images']));
+        final body = <String, dynamic>{
           'id': id,
-          'name_en': parts[0],
-          'category': parts[1],
+          'name_en': name,
+          'category': categorySlug,
           'price': price,
           'old_price': oldPrice,
           'stock': stock,
-          'sku': 'PH-${id.toString().padLeft(3, '0')}',
+          'sku': _csvCell(row, cols['sku']).isEmpty
+              ? 'PH-${id.toString().padLeft(3, '0')}'
+              : _csvCell(row, cols['sku']),
           'slug': finalSlug,
           'status': 'active',
-        });
+        };
+        final description =
+            _plainText(_csvCell(row, cols['description']));
+        if (description.isNotEmpty) body['description'] = description;
+        if (imageUrls.isNotEmpty) {
+          body['image'] = imageUrls.first;
+          body['gallery'] = imageUrls.take(8).toList();
+        }
+        final metaTitle = _csvCell(row, cols['metaTitle']);
+        if (metaTitle.isNotEmpty) body['meta_title'] = metaTitle;
+        final metaDescription = _csvCell(row, cols['metaDescription']);
+        if (metaDescription.isNotEmpty) {
+          body['meta_description'] = metaDescription;
+        }
+        await Supa.insert('products', body);
         imported++;
       } catch (_) {
         skipped++;
       }
     }
     return (imported, skipped);
+  }
+
+  /// Preview for the import dialog: (rows that would import, a short
+  /// human-readable description of the detected format, first product
+  /// names). No database calls — category is never a blocker here
+  /// because missing categories are created during the real import.
+  static (int, String, List<String>) previewCsvImport(String text) {
+    final rows = parseCsvRows(text);
+    final layout = _csvLayout(rows);
+    final cols = layout.$1;
+    final data = layout.$2;
+    if (cols.isEmpty || data.isEmpty) {
+      return (0, 'No product rows found in this file.', const []);
+    }
+    var count = 0;
+    final names = <String>[];
+    for (final row in data) {
+      final name = _csvCell(row, cols['name']);
+      final price = _parseMoney(_csvCell(row, cols['price']));
+      if (name.isEmpty || price == null) continue;
+      count++;
+      if (names.length < 3) names.add(name);
+    }
+    const friendly = {
+      'name': 'name',
+      'price': 'price',
+      'stock': 'stock',
+      'category': 'category',
+      'oldPrice': 'old price',
+      'sku': 'sku',
+      'description': 'description',
+      'images': 'images',
+    };
+    final found = [
+      for (final k in ['name', 'price', 'stock', 'category', 'oldPrice', 'sku', 'description', 'images'])
+        if (cols.containsKey(k)) friendly[k]!,
+    ];
+    final label = layout.$3
+        ? 'Detected columns: ${found.join(' · ')}'
+        : 'Simple format: name, category, price, old price, stock';
+    return (count, label, names);
+  }
+
+  /// Split CSV text into rows of fields. Understands quoted fields
+  /// ("..."), escaped quotes (""), commas and newlines inside quotes,
+  /// and \r\n / \n line endings.
+  static List<List<String>> parseCsvRows(String text) {
+    final rows = <List<String>>[];
+    var row = <String>[];
+    final field = StringBuffer();
+    var inQuotes = false;
+    var i = 0;
+    while (i < text.length) {
+      final ch = text[i];
+      if (inQuotes) {
+        if (ch == '"') {
+          if (i + 1 < text.length && text[i + 1] == '"') {
+            field.write('"');
+            i += 2;
+          } else {
+            inQuotes = false;
+            i++;
+          }
+        } else {
+          field.write(ch);
+          i++;
+        }
+      } else if (ch == '"') {
+        // An opening quote only starts a quoted field at the very start
+        // of a field; anywhere else it is a literal character.
+        if (field.isEmpty) {
+          inQuotes = true;
+        } else {
+          field.write(ch);
+        }
+        i++;
+      } else if (ch == ',') {
+        row.add(field.toString().trim());
+        field.clear();
+        i++;
+      } else if (ch == '\n' || ch == '\r') {
+        if (ch == '\r' && i + 1 < text.length && text[i + 1] == '\n') i++;
+        row.add(field.toString().trim());
+        field.clear();
+        if (row.any((f) => f.isNotEmpty)) rows.add(row);
+        row = <String>[];
+        i++;
+      } else {
+        field.write(ch);
+        i++;
+      }
+    }
+    if (field.isNotEmpty || row.isNotEmpty) {
+      row.add(field.toString().trim());
+      if (row.any((f) => f.isNotEmpty)) rows.add(row);
+    }
+    return rows;
+  }
+
+  /// Detect the file's layout: (column-name -> index, data rows,
+  /// hasHeader). A first row with a 'name' column, or with at least two
+  /// recognised column names, counts as a header. Otherwise the old
+  /// positional format is assumed.
+  static (Map<String, int>, List<List<String>>, bool) _csvLayout(
+    List<List<String>> rows,
+  ) {
+    if (rows.isEmpty) return (const {}, const [], false);
+    final headerCols = _detectCsvColumns(rows.first);
+    final hasHeader =
+        headerCols.containsKey('name') || headerCols.length >= 2;
+    if (hasHeader) {
+      return (headerCols, rows.skip(1).toList(), true);
+    }
+    return (
+      const {
+        'name': 0,
+        'category': 1,
+        'price': 2,
+        'oldPrice': 3,
+        'stock': 4,
+      },
+      rows,
+      false,
+    );
+  }
+
+  /// Match header names (case/space/punctuation-insensitive) to the
+  /// fields the importer knows.
+  static Map<String, int> _detectCsvColumns(List<String> header) {
+    final map = <String, int>{};
+    for (var i = 0; i < header.length; i++) {
+      final h =
+          header[i].toLowerCase().replaceAll(RegExp(r'[\s_\-]+'), '');
+      switch (h) {
+        case 'name':
+        case 'productname':
+        case 'title':
+        case 'product':
+          map.putIfAbsent('name', () => i);
+        case 'price':
+        case 'saleprice':
+        case 'sellingprice':
+          map.putIfAbsent('price', () => i);
+        case 'stock':
+        case 'qty':
+        case 'quantity':
+        case 'inventory':
+          map.putIfAbsent('stock', () => i);
+        case 'category':
+        case 'categoryname':
+        case 'categoryslug':
+        case 'cat':
+          map.putIfAbsent('category', () => i);
+        case 'oldprice':
+        case 'compareprice':
+        case 'compareatprice':
+        case 'mrp':
+        case 'regularprice':
+          map.putIfAbsent('oldPrice', () => i);
+        case 'sku':
+        case 'productsku':
+          map.putIfAbsent('sku', () => i);
+        case 'brand':
+          map.putIfAbsent('brand', () => i);
+        case 'description':
+        case 'desc':
+        case 'details':
+          map.putIfAbsent('description', () => i);
+        case 'images':
+        case 'image':
+        case 'imageurl':
+        case 'imageurls':
+        case 'photo':
+        case 'photos':
+          map.putIfAbsent('images', () => i);
+        case 'metatitle':
+        case 'seotitle':
+          map.putIfAbsent('metaTitle', () => i);
+        case 'metadescription':
+        case 'seodescription':
+          map.putIfAbsent('metaDescription', () => i);
+      }
+    }
+    return map;
+  }
+
+  static String _csvCell(List<String> row, int? index) {
+    if (index == null || index < 0 || index >= row.length) return '';
+    return row[index];
+  }
+
+  /// Parse a money value: plain ints, decimals (rounded), and values
+  /// with thousand separators or a currency mark.
+  static int? _parseMoney(String s) {
+    final t = s.replaceAll(RegExp(r'[,\s৳$]'), '').trim();
+    if (t.isEmpty) return null;
+    final asInt = int.tryParse(t);
+    if (asInt != null) return asInt;
+    final asDouble = double.tryParse(t);
+    return asDouble?.round();
+  }
+
+  static int? _parseInt(String s) {
+    final t = s.trim();
+    final asInt = int.tryParse(t);
+    if (asInt != null) return asInt;
+    final asDouble = double.tryParse(t);
+    return asDouble?.toInt();
+  }
+
+  /// Resolve the file's category value to a slug, creating the category
+  /// when it does not exist yet. An empty value lands in "General".
+  static Future<String> _resolveImportCategory(
+    String raw,
+    List<Category> all,
+    Map<String, Category> bySlug,
+    Map<String, Category> byName,
+  ) async {
+    final name = raw.trim();
+    if (name.isEmpty) return _ensureImportCategory('General', all, bySlug, byName);
+    final slugGuess = _slugify(name);
+    if (bySlug.containsKey(slugGuess)) return slugGuess;
+    final byNameHit = byName[name.toLowerCase()];
+    if (byNameHit != null) return byNameHit.slug;
+    if (bySlug.containsKey(name.toLowerCase())) return name.toLowerCase();
+    return _ensureImportCategory(name, all, bySlug, byName);
+  }
+
+  static Future<String> _ensureImportCategory(
+    String name,
+    List<Category> all,
+    Map<String, Category> bySlug,
+    Map<String, Category> byName,
+  ) async {
+    final slug = _slugify(name);
+    if (bySlug.containsKey(slug)) return slug;
+    final maxPos =
+        all.map((c) => c.position).fold(0, (a, b) => a > b ? a : b);
+    final created = await saveCategory(Category(
+      id: 0,
+      slug: slug,
+      nameEn: name,
+      nameBn: '',
+      position: maxPos + 1,
+    ));
+    all.add(created);
+    bySlug[slug] = created;
+    byName[name.toLowerCase()] = created;
+    return slug;
+  }
+
+  static String _slugify(String name) {
+    var slug = name
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    if (slug.isEmpty) slug = 'category';
+    return slug;
+  }
+
+  /// Image URLs from the file's images field (pipe-separated URLs in
+  /// export files, or a single URL).
+  static List<String> _csvImageUrls(String raw) {
+    return raw
+        .split('|')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty && e.startsWith('http'))
+        .toList();
+  }
+
+  /// Strip HTML tags and common entities to plain text.
+  static String _plainText(String html) {
+    var t = html.replaceAll(RegExp(r'<[^>]*>'), ' ');
+    t = t
+        .replaceAll('&amp;', '&')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>');
+    return t.replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
   // -------------------------------------------------------------------------
