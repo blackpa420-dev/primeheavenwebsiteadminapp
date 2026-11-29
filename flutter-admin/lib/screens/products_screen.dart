@@ -87,18 +87,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
     String? fileName;
     String? csvText;
     String? fileError;
+    String? formatLabel;
     var found = 0;
-
-    int countProductLines(String text) {
-      var n = 0;
-      for (final raw in text.split('\n')) {
-        final parts = raw.trim().split(',').map((e) => e.trim()).toList();
-        if (parts.isEmpty || parts[0].isEmpty) continue;
-        if (parts[0].toLowerCase() == 'name') continue; // header
-        if (parts.length >= 5) n++;
-      }
-      return n;
-    }
+    var previewNames = <String>[];
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -114,11 +105,14 @@ class _ProductsScreenState extends State<ProductsScreen> {
             try {
               final bytes = await picked.readAsBytes();
               final text = utf8.decode(bytes);
-              final n = countProductLines(text);
+              final (n, label, names) =
+                  AdminApi.previewCsvImport(text);
               setDialogState(() {
                 fileName = picked.name;
                 csvText = text;
                 found = n;
+                formatLabel = label;
+                previewNames = names;
                 fileError =
                     n == 0 ? 'No product lines found in this file.' : null;
               });
@@ -127,19 +121,14 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 fileName = null;
                 csvText = null;
                 found = 0;
+                formatLabel = null;
+                previewNames = <String>[];
                 fileError = 'This file is not a readable CSV file.';
               });
             }
           }
 
-          final preview = csvText == null
-              ? <String>[]
-              : csvText!
-                  .split('\n')
-                  .map((l) => l.trim())
-                  .where((l) => l.isNotEmpty)
-                  .take(3)
-                  .toList();
+          final preview = previewNames;
 
           return AlertDialog(
             title: const Text('Import products (CSV)',
@@ -152,7 +141,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const Text(
-                      'Pick a CSV file from your device. One product per line: name, category slug, price, old price, stock.',
+                      'Pick a CSV file from your device. The app reads the file\'s own column names — name, price, stock, category, compare price and more are matched automatically. New categories are created for you.',
                       style: AppTextStyles.bodySmall,
                     ),
                     const SizedBox(height: AppSpacing.md),
@@ -207,6 +196,12 @@ class _ProductsScreenState extends State<ProductsScreen> {
                         ),
                       ),
                     ),
+                    if (formatLabel != null) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(formatLabel!,
+                          style: AppTextStyles.caption
+                              .copyWith(color: AppColors.accent)),
+                    ],
                     if (fileError != null) ...[
                       const SizedBox(height: AppSpacing.sm),
                       Text(fileError!,
