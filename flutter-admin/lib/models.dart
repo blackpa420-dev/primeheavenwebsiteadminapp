@@ -1076,6 +1076,8 @@ class AppSettings {
   static const Map<String, String> defaults = {
     'store_name': 'Prime Heaven',
     'store_tagline': 'PARTNER OF YOUR SWEET MOMENTS',
+    'store_logo_url': '',
+    'store_logo_path': '',
     'call_number': '+8809658959694',
     'whatsapp_number': '+8801331170211',
     'email': 'primeheavencollections@gmail.com',

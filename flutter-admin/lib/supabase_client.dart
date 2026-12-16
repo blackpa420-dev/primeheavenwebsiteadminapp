@@ -10,6 +10,7 @@
 // Writes use `Prefer: return=representation` so the saved row comes back.
 
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'supabase_config.dart';
 
@@ -142,6 +143,48 @@ class Supa {
     final res = await http.delete(uri, headers: {
       ..._headers,
       'Prefer': 'return=minimal',
+    });
+    if (res.statusCode < 200 || res.statusCode >= 300) _throw(res);
+  }
+
+
+  // -------------------------------------------------------------------------
+  // Storage (store logo file in the public store-assets bucket)
+  // -------------------------------------------------------------------------
+
+  static String publicStorageUrl(String bucket, String path) =>
+      '${SupabaseConfig.url}/storage/v1/object/public/$bucket/$path';
+
+  /// POST /storage/v1/object/<bucket>/<path> — uploads raw bytes.
+  static Future<void> uploadStorageObject(
+    String bucket,
+    String path,
+    Uint8List bytes,
+    String contentType,
+  ) async {
+    final uri = Uri.parse(
+        '${SupabaseConfig.url}/storage/v1/object/$bucket/$path');
+    final res = await http.post(
+      uri,
+      headers: {
+        'apikey': SupabaseConfig.anonKey,
+        'Authorization': 'Bearer ${SupabaseConfig.anonKey}',
+        'Content-Type': contentType,
+        'x-upsert': 'false',
+        'cache-control': '3600',
+      },
+      body: bytes,
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) _throw(res);
+  }
+
+  /// DELETE /storage/v1/object/<bucket>/<path> — removes one file.
+  static Future<void> deleteStorageObject(String bucket, String path) async {
+    final uri = Uri.parse(
+        '${SupabaseConfig.url}/storage/v1/object/$bucket/$path');
+    final res = await http.delete(uri, headers: {
+      'apikey': SupabaseConfig.anonKey,
+      'Authorization': 'Bearer ${SupabaseConfig.anonKey}',
     });
     if (res.statusCode < 200 || res.statusCode >= 300) _throw(res);
   }
