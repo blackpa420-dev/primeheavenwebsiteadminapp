@@ -12,6 +12,8 @@
 //     totals, only status / courier / note / refund state.
 //   * TrxID verification goes through the verify_payment RPC only.
 
+import 'dart:typed_data';
+
 import '../models.dart';
 import '../supabase_client.dart';
 
@@ -106,6 +108,67 @@ class AdminApi {
       await Supa.insert('settings', {'key': key, 'value': value});
     } else {
       await Supa.update('settings', 'key', key, {'value': value});
+    }
+  }
+
+
+  // -------------------------------------------------------------------------
+  // Store logo (Supabase Storage bucket store-assets + settings rows).
+  // Saving a new logo deletes the previous file from Storage, so only
+  // one logo file ever stays in the bucket.
+  // -------------------------------------------------------------------------
+
+  static const String storeLogoBucket = 'store-assets';
+
+  /// Uploads [bytes] as the new store logo, points the settings rows at
+  /// it (the website reads store_logo_url), then deletes the old file.
+  /// Returns the public URL and whether the old file was deleted.
+  static Future<(String, bool)> uploadStoreLogo(
+    Uint8List bytes,
+    String extension,
+    String contentType,
+  ) async {
+    final settings = await getSettings();
+    final oldPath = settings.get('store_logo_path');
+    final path =
+        'store-logo/${DateTime.now().millisecondsSinceEpoch}.$extension';
+    await Supa.uploadStorageObject(storeLogoBucket, path, bytes, contentType);
+    final url = Supa.publicStorageUrl(storeLogoBucket, path);
+    try {
+      await saveSetting('store_logo_url', url);
+      await saveSetting('store_logo_path', path);
+    } catch (_) {
+      // Settings did not save: remove the just-uploaded file so the
+      // bucket never collects orphans, then surface the real error.
+      try {
+        await Supa.deleteStorageObject(storeLogoBucket, path);
+      } catch (_) {}
+      rethrow;
+    }
+    var oldDeleted = true;
+    if (oldPath.isNotEmpty && oldPath != path) {
+      try {
+        await Supa.deleteStorageObject(storeLogoBucket, oldPath);
+      } catch (_) {
+        oldDeleted = false;
+      }
+    }
+    return (url, oldDeleted);
+  }
+
+  /// Clears the store logo: settings rows emptied (website falls back to
+  /// the built-in logo) and the file deleted from Storage.
+  static Future<bool> removeStoreLogo() async {
+    final settings = await getSettings();
+    final oldPath = settings.get('store_logo_path');
+    await saveSetting('store_logo_url', '');
+    await saveSetting('store_logo_path', '');
+    if (oldPath.isEmpty) return true;
+    try {
+      await Supa.deleteStorageObject(storeLogoBucket, oldPath);
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
