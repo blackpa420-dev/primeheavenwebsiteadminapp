@@ -16,6 +16,10 @@
 // The screen returns page content only — main.dart wraps it in an
 // AdminScaffold.
 
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
@@ -52,6 +56,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _notifyNewOrder = true;
   bool _notifyLowStock = true;
   bool _savingStore = false;
+  Uint8List? _pickedLogoBytes;
+  String? _pickedLogoName;
+  String? _pickedLogoExt;
+  String? _pickedLogoMime;
+  int? _pickedLogoWidth;
+  int? _pickedLogoHeight;
+  bool _savingLogo = false;
+  bool _removingLogo = false;
   bool _savingTracking = false;
   bool _savingLowStock = false;
 
@@ -134,6 +146,157 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final settings = await AdminApi.getSettings();
     if (!mounted) return;
     setState(() => _settings = settings);
+  }
+
+
+  // -------------------------------------------------------------------------
+  // Store logo upload. Requirements shown on screen and enforced here:
+  // PNG/JPG/WebP, transparent PNG/WebP recommended, full logo 1200x400
+  // or square icon 512x512, minimum 512x170, maximum 4000x4000, 2 MB.
+  // -------------------------------------------------------------------------
+
+  Future<void> _pickLogo() async {
+    final picked = await openFile(
+      acceptedTypeGroups: const <XTypeGroup>[
+        XTypeGroup(
+          label: 'Logo image',
+          extensions: <String>['png', 'jpg', 'jpeg', 'webp'],
+        ),
+      ],
+    );
+    if (picked == null) return;
+    try {
+      final bytes = await picked.readAsBytes();
+      if (bytes.length > 2 * 1024 * 1024) {
+        if (!mounted) return;
+        showError(context, 'Logo file is over 2 MB. Pick a smaller file.');
+        return;
+      }
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      final width = frame.image.width;
+      final height = frame.image.height;
+      frame.image.dispose();
+      codec.dispose();
+      if (width < 512 || height < 170) {
+        if (!mounted) return;
+        showError(context,
+            'Logo is too small (${width}x$height). Minimum size is 512x170 px.');
+        return;
+      }
+      if (width > 4000 || height > 4000) {
+        if (!mounted) return;
+        showError(context,
+            'Logo is too large (${width}x$height). Maximum size is 4000x4000 px.');
+        return;
+      }
+      final name = picked.name;
+      final ext = name.contains('.')
+          ? name.split('.').last.toLowerCase()
+          : 'png';
+      final mime = switch (ext) {
+        'jpg' || 'jpeg' => 'image/jpeg',
+        'webp' => 'image/webp',
+        _ => 'image/png',
+      };
+      if (!mounted) return;
+      setState(() {
+        _pickedLogoBytes = bytes;
+        _pickedLogoName = name;
+        _pickedLogoExt = ext == 'jpeg' ? 'jpg' : ext;
+        _pickedLogoMime = mime;
+        _pickedLogoWidth = width;
+        _pickedLogoHeight = height;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      showError(context, 'That file is not a readable PNG, JPG or WebP image.');
+    }
+  }
+
+  Future<void> _saveLogo() async {
+    final bytes = _pickedLogoBytes;
+    final ext = _pickedLogoExt;
+    final mime = _pickedLogoMime;
+    if (bytes == null || ext == null || mime == null) return;
+    setState(() => _savingLogo = true);
+    try {
+      final (_, oldDeleted) =
+          await AdminApi.uploadStoreLogo(bytes, ext, mime);
+      await _reloadSettings();
+      if (!mounted) return;
+      setState(() {
+        _pickedLogoBytes = null;
+        _pickedLogoName = null;
+        _pickedLogoExt = null;
+        _pickedLogoMime = null;
+        _pickedLogoWidth = null;
+        _pickedLogoHeight = null;
+      });
+      showSuccess(
+        context,
+        oldDeleted
+            ? 'Store logo saved. Website updated, old logo deleted.'
+            : 'Store logo saved and website updated, but the old logo file could not be deleted.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      showError(context, e);
+    } finally {
+      if (mounted) setState(() => _savingLogo = false);
+    }
+  }
+
+  Future<void> _removeLogo() async {
+    setState(() => _removingLogo = true);
+    try {
+      final deleted = await AdminApi.removeStoreLogo();
+      await _reloadSettings();
+      if (!mounted) return;
+      showSuccess(
+        context,
+        deleted
+            ? 'Store logo removed. Website is back to the built-in logo.'
+            : 'Store logo removed from the website, but the file could not be deleted from storage.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      showError(context, e);
+    } finally {
+      if (mounted) setState(() => _removingLogo = false);
+    }
+  }
+
+  Widget _logoPreview() {
+    final picked = _pickedLogoBytes;
+    final currentUrl = _settings?.get('store_logo_url') ?? '';
+    Widget child;
+    if (picked != null) {
+      child = Image.memory(picked, fit: BoxFit.contain);
+    } else if (currentUrl.isNotEmpty) {
+      child = Image.network(
+        currentUrl,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => const Icon(
+          PhosphorIconsFill.warningCircle,
+          size: 32,
+          color: AppColors.faint,
+        ),
+      );
+    } else {
+      child = Image.asset('assets/images/store-logo.webp',
+          fit: BoxFit.contain);
+    }
+    return Container(
+      height: 104,
+      padding: const EdgeInsets.all(AppSpacing.s100),
+      decoration: BoxDecoration(
+        color: AppColors.raised,
+        borderRadius: BorderRadius.circular(AppRadii.control),
+        border: Border.all(color: AppColors.hairline),
+      ),
+      child: Center(child: child),
+    );
   }
 
   Future<void> _saveStoreDetails() async {
@@ -452,6 +615,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              const FieldLabel('Store logo'),
+              _logoPreview(),
+              const SizedBox(height: AppSpacing.s75),
+              const Text(
+                'Image requirements: PNG, JPG or WebP. Transparent PNG/WebP is best. '
+                'Full logo: 1200x400 px. Square icon: 512x512 px. '
+                'Minimum 512x170 px, maximum 4000x4000 px, file size maximum 2 MB. '
+                'Saving a new logo updates the website and deletes the old logo from Supabase storage automatically.',
+                style: AppText.bodySm,
+              ),
+              if (_pickedLogoName != null) ...[
+                const SizedBox(height: AppSpacing.s75),
+                Text(
+                  'Selected: $_pickedLogoName (${_pickedLogoWidth}x${_pickedLogoHeight} px)',
+                  style: AppText.bodySm,
+                ),
+              ],
+              const SizedBox(height: AppSpacing.s100),
+              Wrap(
+                spacing: AppSpacing.s100,
+                runSpacing: AppSpacing.s75,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _savingLogo ? null : _pickLogo,
+                    icon: const Icon(PhosphorIconsFill.image, size: 18),
+                    label: const Text('Choose logo'),
+                  ),
+                  FilledButton.icon(
+                    onPressed:
+                        (_pickedLogoBytes == null || _savingLogo)
+                            ? null
+                            : _saveLogo,
+                    icon: const Icon(PhosphorIconsFill.checkCircle, size: 18),
+                    label: Text(_savingLogo ? 'Saving…' : 'Save logo'),
+                  ),
+                  if ((_settings?.get('store_logo_url') ?? '').isNotEmpty)
+                    OutlinedButton.icon(
+                      onPressed: _removingLogo ? null : _removeLogo,
+                      icon: const Icon(PhosphorIconsFill.trash, size: 18),
+                      label:
+                          Text(_removingLogo ? 'Removing…' : 'Remove logo'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.s200),
               const FieldLabel('Store name', required: true),
               AppTextField(controller: _storeNameCtrl, hint: 'Prime Heaven'),
               const SizedBox(height: AppSpacing.s200),
