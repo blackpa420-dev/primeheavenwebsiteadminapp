@@ -158,6 +158,15 @@ class AdminApi {
 
   /// Clears the store logo: settings rows emptied (website falls back to
   /// the built-in logo) and the file deleted from Storage.
+  /// Upload a category image to the same public bucket; returns its URL.
+  static Future<String> uploadCategoryImage(
+      List<int> bytes, String extension, String contentType) async {
+    final path =
+        'categories/${DateTime.now().millisecondsSinceEpoch}.$extension';
+    await Supa.uploadStorageObject(storeLogoBucket, path, bytes, contentType);
+    return Supa.publicStorageUrl(storeLogoBucket, path);
+  }
+
   static Future<bool> removeStoreLogo() async {
     final settings = await getSettings();
     final oldPath = settings.get('store_logo_path');
