@@ -170,6 +170,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
   // or square icon 512x512, minimum 512x170, maximum 4000x4000, 2 MB.
   // -------------------------------------------------------------------------
 
+  Future<void> _pickFavicon() async {
+    final files = await openFile(acceptedTypeGroups: [
+      const XTypeGroup(label: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'])
+    ]);
+    if (files == null) return;
+    final bytes = await files.readAsBytes();
+    if (bytes.length > 2 * 1024 * 1024) {
+      if (mounted) showError(context, 'Favicon must be under 2 MB');
+      return;
+    }
+    final ext = files.name.split('.').last.toLowerCase();
+    final mime = ext == 'png' ? 'image/png' : (ext == 'webp' ? 'image/webp' : 'image/jpeg');
+    try {
+      await AdminApi.uploadFavicon(bytes, ext == 'jpeg' ? 'jpg' : ext, mime);
+      if (mounted) showSuccess(context, 'Favicon saved. Website tab icon updated.');
+      await _loadAll();
+    } catch (e) {
+      if (mounted) showError(context, 'Favicon upload failed: $e');
+    }
+  }
+
   Future<void> _pickLogo() async {
     final picked = await openFile(
       acceptedTypeGroups: const <XTypeGroup>[
@@ -1242,6 +1263,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           Text(_removingLogo ? 'Removing…' : 'Remove logo'),
                     ),
                 ],
+              ),
+              const SizedBox(height: AppSpacing.s200),
+              const FieldLabel('Favicon (browser tab icon)'),
+              if ((_settings?.get('favicon_url') ?? '').isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Image.network(_settings!.get('favicon_url'),
+                      width: 48, height: 48),
+                ),
+              const Text(
+                'Size guide: square PNG 512x512 px best (minimum 192x192, maximum 1024x1024), transparent background, maximum 2 MB. Upload korlei website-er favicon hisebe use hobe.',
+                style: AppText.bodySm,
+              ),
+              const SizedBox(height: AppSpacing.s100),
+              OutlinedButton.icon(
+                onPressed: _pickFavicon,
+                icon: const Icon(PhosphorIconsFill.image, size: 18),
+                label: const Text('Upload favicon'),
               ),
               const SizedBox(height: AppSpacing.s200),
               const FieldLabel('Store name', required: true),
