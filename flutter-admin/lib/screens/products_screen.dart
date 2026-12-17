@@ -620,7 +620,7 @@ class _ProductFormPageState extends State<ProductFormPage> {
       for (final v in p.variants) {
         final row = _VariantRow();
         row.label.text = v.label;
-        if (v.kind == 'variant') {
+        if (v.kind == 'variant' || v.label.contains('|')) {
           final parts = v.label.split('|');
           row.label.text = parts.first;
           if (parts.length > 1) row.size.text = parts[1];
@@ -812,7 +812,7 @@ class _ProductFormPageState extends State<ProductFormPage> {
         if (row.label.text.trim().isEmpty) continue;
         variants.add(ProductVariant(
           productId: id,
-          kind: 'variant',
+          kind: 'colour',
           label: '${row.label.text.trim()}|${row.size.text.trim()}',
           stock: int.tryParse(row.stock.text) ?? 0,
         ));
