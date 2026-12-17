@@ -530,6 +530,41 @@ class _ProductFormPageState extends State<ProductFormPage> {
   String? _pickedMainExt;
   String? _pickedMainMime;
 
+  Widget _galleryThumb(int i) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: SizedBox(
+        width: 72,
+        height: 72,
+        child: i < _galleryUrls.length
+            ? AppThumb(src: _galleryUrls[i])
+            : Image.memory(_galleryPicked[i - _galleryUrls.length].$1,
+                fit: BoxFit.cover),
+      ),
+    );
+  }
+
+  Future<void> _pickManyPhotos() async {
+    final files = await openFiles(acceptedTypeGroups: [
+      const XTypeGroup(
+          label: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'])
+    ]);
+    for (final f in files) {
+      if (_galleryUrls.length + _galleryPicked.length >= 25) break;
+      final bytes = await f.readAsBytes();
+      if (bytes.length > 5 * 1024 * 1024) continue;
+      final ext = f.name.split('.').last.toLowerCase();
+      _galleryPicked.add((
+        bytes,
+        ext == 'jpeg' ? 'jpg' : ext,
+        ext == 'png'
+            ? 'image/png'
+            : (ext == 'webp' ? 'image/webp' : 'image/jpeg')
+      ));
+    }
+    if (mounted) setState(() {});
+  }
+
   Future<void> _pickPhoto(void Function(Uint8List, String, String) onPick) async {
     final picked = await openFile(acceptedTypeGroups: const <XTypeGroup>[
       XTypeGroup(
@@ -1155,9 +1190,8 @@ class _ProductFormPageState extends State<ProductFormPage> {
                             _primaryIndex = i;
                           }
                         }),
-                        builder: (context, cand, rej) => Draggable<int>(
+                        builder: (context, cand, rej) => LongPressDraggable<int>(
                           data: i,
-                          delay: const Duration(milliseconds: 350),
                           feedback: SizedBox(
                             width: 72,
                             height: 72,
