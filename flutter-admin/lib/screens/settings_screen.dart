@@ -16,6 +16,8 @@
 // The screen returns page content only — main.dart wraps it in an
 // AdminScaffold.
 
+import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -116,6 +118,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _ga4Ctrl.text = settings.get('ga4_id');
           _lowStockCtrl.text =
               settings.get('low_stock_threshold');
+          if (!_themeLoaded) _applySavedTheme(settings.get('theme_colors'));
           _notifyNewOrder = settings.getBool('notify_new_order');
           _notifyLowStock = settings.getBool('notify_low_stock');
           _settingsApplied = true;
@@ -597,6 +600,495 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+
+  // -------------------------------------------------------------------------
+  // Website colours. One settings row `theme_colors` (JSON) drives the
+  // storefront: each word of the logo name, the tagline, Add to Cart and
+  // Buy Now. Every part is solid or gradient, picked manually (swatches,
+  // RGB sliders) or typed as hex. Auto match scans this app's own design
+  // palette (brand violet, navy, gold, ink) and fills the fields; Cancel
+  // auto restores exactly what was there before. Nothing reaches the
+  // website until Save colours is tapped.
+  // -------------------------------------------------------------------------
+
+  static Map<String, Map<String, dynamic>> _defaultTheme() => {
+        'prime': {'mode': 'solid', 'c1': '#1C1830', 'c2': '#000080', 'angle': 90},
+        'heaven': {'mode': 'solid', 'c1': '#5D3FD3', 'c2': '#E9B949', 'angle': 90},
+        'tagline': {'mode': 'solid', 'c1': '#7C7694', 'c2': '#5D3FD3', 'angle': 90},
+        'add_cart': {'mode': 'solid', 'c1': '#5D3FD3', 'c2': '#000080', 'angle': 90},
+        'buy_now': {'mode': 'solid', 'c1': '#000080', 'c2': '#5D3FD3', 'angle': 90},
+      };
+
+  Map<String, Map<String, dynamic>> _theme = _defaultTheme();
+  Map<String, Map<String, dynamic>>? _themeBeforeAuto;
+  bool _autoApplied = false;
+  bool _savingTheme = false;
+  bool _themeLoaded = false;
+
+  static const _themeParts = <(String, String)>[
+    ('prime', 'Logo name — Prime'),
+    ('heaven', 'Logo name — Heaven'),
+    ('tagline', 'Tagline'),
+    ('add_cart', 'Add to Cart button'),
+    ('buy_now', 'Buy Now button'),
+  ];
+
+  void _applySavedTheme(String raw) {
+    final theme = _defaultTheme();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        for (final key in theme.keys) {
+          final part = decoded[key];
+          if (part is Map) {
+            theme[key] = {
+              'mode': part['mode'] == 'gradient' ? 'gradient' : 'solid',
+              'c1': _validHex(part['c1']) ?? theme[key]!['c1'],
+              'c2': _validHex(part['c2']) ?? theme[key]!['c2'],
+              'angle': (part['angle'] is num)
+                  ? (part['angle'] as num).toInt().clamp(0, 360)
+                  : 90,
+            };
+          }
+        }
+      }
+    } catch (_) {
+      // Broken saved JSON: fall back to defaults, never crash Settings.
+    }
+    _theme = theme;
+    _themeLoaded = true;
+  }
+
+  static String? _validHex(Object? value) {
+    if (value is! String) return null;
+    final v = value.trim().toUpperCase();
+    return RegExp(r'^#[0-9A-F]{6}$').hasMatch(v) ? v : null;
+  }
+
+  static Color _hexColor(String hex) =>
+      Color(int.parse('FF${hex.substring(1)}', radix: 16));
+
+  static String _colorHex(Color c) {
+    String two(int v) => v.toRadixString(16).padLeft(2, '0').toUpperCase();
+    final value = c.toARGB32();
+    return '#${two((value >> 16) & 0xFF)}${two((value >> 8) & 0xFF)}${two(value & 0xFF)}';
+  }
+
+  Map<String, Map<String, dynamic>> _copyTheme(
+          Map<String, Map<String, dynamic>> source) =>
+      {
+        for (final e in source.entries)
+          e.key: Map<String, dynamic>.from(e.value)
+      };
+
+  void _autoMatchTheme() {
+    // Scan of this app's design palette: brand violet, navy, gold, ink.
+    setState(() {
+      _themeBeforeAuto = _copyTheme(_theme);
+      _theme = {
+        'prime': {'mode': 'gradient', 'c1': '#1C1830', 'c2': '#000080', 'angle': 90},
+        'heaven': {'mode': 'gradient', 'c1': '#5D3FD3', 'c2': '#C9A24D', 'angle': 90},
+        'tagline': {'mode': 'solid', 'c1': '#5D3FD3', 'c2': '#000080', 'angle': 90},
+        'add_cart': {'mode': 'gradient', 'c1': '#5D3FD3', 'c2': '#000080', 'angle': 90},
+        'buy_now': {'mode': 'gradient', 'c1': '#000080', 'c2': '#5D3FD3', 'angle': 90},
+      };
+      _autoApplied = true;
+    });
+  }
+
+  void _cancelAutoTheme() {
+    final before = _themeBeforeAuto;
+    if (before == null) return;
+    setState(() {
+      _theme = _copyTheme(before);
+      _themeBeforeAuto = null;
+      _autoApplied = false;
+    });
+  }
+
+  Future<void> _saveTheme() async {
+    setState(() => _savingTheme = true);
+    try {
+      await AdminApi.saveSetting('theme_colors', jsonEncode(_theme));
+      await _reloadSettings();
+      if (!mounted) return;
+      setState(() {
+        _themeBeforeAuto = null;
+        _autoApplied = false;
+      });
+      showSuccess(context, 'Website colours saved. Refresh the site to see them.');
+    } catch (e) {
+      if (!mounted) return;
+      showError(context, e);
+    } finally {
+      if (mounted) setState(() => _savingTheme = false);
+    }
+  }
+
+  Future<void> _pickColour(String partKey, String field) async {
+    final current = _hexColor(_theme[partKey]![field] as String);
+    var red = (current.toARGB32() >> 16) & 0xFF;
+    var green = (current.toARGB32() >> 8) & 0xFF;
+    var blue = current.toARGB32() & 0xFF;
+    final hexCtrl =
+        TextEditingController(text: _theme[partKey]![field] as String);
+    const swatches = <String>[
+      '#5D3FD3', '#000080', '#1C1830', '#C9A24D', '#E9B949', '#9A3B26',
+      '#2F6B45', '#0E7490', '#BE185D', '#B45309', '#111827', '#FFFFFF',
+      '#7C3AED', '#2563EB', '#059669', '#DC2626', '#EA580C', '#CA8A04',
+      '#4A2FB8', '#17123A', '#7C7694', '#F8F7FB', '#000000', '#16A34A',
+    ];
+    final picked = await showDialog<Color>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final colour = Color.fromARGB(255, red, green, blue);
+          void setFromHex(String raw) {
+            final valid = _validHex(raw.startsWith('#') ? raw : '#$raw');
+            if (valid == null) return;
+            final c = _hexColor(valid);
+            setDialogState(() {
+              red = (c.toARGB32() >> 16) & 0xFF;
+              green = (c.toARGB32() >> 8) & 0xFF;
+              blue = c.toARGB32() & 0xFF;
+            });
+          }
+
+          Widget slider(String label, int value, ValueChanged<int> onChanged) {
+            return Row(
+              children: [
+                SizedBox(width: 18, child: Text(label, style: AppText.bodySm)),
+                Expanded(
+                  child: Slider(
+                    value: value.toDouble(),
+                    min: 0,
+                    max: 255,
+                    divisions: 255,
+                    onChanged: (v) {
+                      onChanged(v.round());
+                      hexCtrl.text = _colorHex(
+                          Color.fromARGB(255, red, green, blue));
+                    },
+                  ),
+                ),
+                SizedBox(
+                    width: 36,
+                    child: Text('$value',
+                        style: AppText.bodySm, textAlign: TextAlign.right)),
+              ],
+            );
+          }
+
+          return AlertDialog(
+            title: const Text('Choose colour'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    height: 52,
+                    decoration: BoxDecoration(
+                      color: colour,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.hairline),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      _colorHex(colour),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: colour.computeLuminance() > 0.5
+                            ? Colors.black
+                            : Colors.white,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final hex in swatches)
+                        InkWell(
+                          onTap: () {
+                            setFromHex(hex);
+                            hexCtrl.text = hex;
+                          },
+                          child: Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: _hexColor(hex),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: AppColors.hairline),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  slider('R', red,
+                      (v) => setDialogState(() => red = v)),
+                  slider('G', green,
+                      (v) => setDialogState(() => green = v)),
+                  slider('B', blue,
+                      (v) => setDialogState(() => blue = v)),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: hexCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Hex code',
+                      hintText: '#5D3FD3',
+                    ),
+                    onChanged: setFromHex,
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(colour),
+                child: const Text('Use colour'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    hexCtrl.dispose();
+    if (picked == null || !mounted) return;
+    setState(() => _theme[partKey]![field] = _colorHex(picked));
+  }
+
+  LinearGradient _partGradient(Map<String, dynamic> part) {
+    final angle = (part['angle'] as int) * math.pi / 180;
+    final dx = math.cos(angle);
+    final dy = math.sin(angle);
+    return LinearGradient(
+      begin: Alignment(-dx, -dy),
+      end: Alignment(dx, dy),
+      colors: [
+        _hexColor(part['c1'] as String),
+        _hexColor(part['c2'] as String),
+      ],
+    );
+  }
+
+  Widget _previewWord(String text, Map<String, dynamic> part,
+      {double size = 26}) {
+    final style = TextStyle(fontSize: size, fontWeight: FontWeight.w800);
+    if (part['mode'] == 'gradient') {
+      return ShaderMask(
+        shaderCallback: (bounds) => _partGradient(part).createShader(bounds),
+        blendMode: BlendMode.srcIn,
+        child: Text(text, style: style.copyWith(color: Colors.white)),
+      );
+    }
+    return Text(text,
+        style: style.copyWith(color: _hexColor(part['c1'] as String)));
+  }
+
+  Widget _previewButton(String label, Map<String, dynamic> part) {
+    return Container(
+      height: 48,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        gradient: part['mode'] == 'gradient' ? _partGradient(part) : null,
+        color: part['mode'] == 'gradient'
+            ? null
+            : _hexColor(part['c1'] as String),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(label,
+          style: const TextStyle(
+              color: Colors.white, fontWeight: FontWeight.w700)),
+    );
+  }
+
+  Widget _colourChip(String partKey, String field, String label) {
+    final hex = _theme[partKey]![field] as String;
+    return InkWell(
+      onTap: () => _pickColour(partKey, field),
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          border: Border.all(color: AppColors.hairline),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 26,
+              height: 26,
+              decoration: BoxDecoration(
+                color: _hexColor(hex),
+                shape: BoxShape.circle,
+                border: Border.all(color: AppColors.hairline),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text('$label $hex', style: AppText.bodySm),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _themePartEditor(String partKey, String title) {
+    final part = _theme[partKey]!;
+    final gradient = part['mode'] == 'gradient';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FieldLabel(title),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            ChoiceChip(
+              label: const Text('Solid'),
+              selected: !gradient,
+              onSelected: (_) =>
+                  setState(() => _theme[partKey]!['mode'] = 'solid'),
+            ),
+            ChoiceChip(
+              label: const Text('Gradient'),
+              selected: gradient,
+              onSelected: (_) =>
+                  setState(() => _theme[partKey]!['mode'] = 'gradient'),
+            ),
+            _colourChip(partKey, 'c1', gradient ? 'From' : 'Colour'),
+            if (gradient) _colourChip(partKey, 'c2', 'To'),
+          ],
+        ),
+        if (gradient)
+          Row(
+            children: [
+              const SizedBox(
+                  width: 64, child: Text('Angle', style: AppText.bodySm)),
+              Expanded(
+                child: Slider(
+                  value: (part['angle'] as int).toDouble(),
+                  min: 0,
+                  max: 360,
+                  divisions: 72,
+                  onChanged: (v) => setState(
+                      () => _theme[partKey]!['angle'] = v.round()),
+                ),
+              ),
+              SizedBox(
+                width: 48,
+                child: Text('${part['angle']}°',
+                    style: AppText.bodySm, textAlign: TextAlign.right),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+
+  Widget _themeColoursCard() {
+    return AdminCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Tap a colour to pick manually with swatches and sliders, or type a hex code. '
+            'Auto match scans the app design palette and fills every part; Cancel auto brings the previous colours back. '
+            'Nothing changes on the website until you tap Save colours.',
+            style: AppText.bodySm,
+          ),
+          const SizedBox(height: AppSpacing.s200),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: Border.all(color: AppColors.hairline),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _previewWord('Prime ', _theme['prime']!),
+                    _previewWord('Heaven', _theme['heaven']!),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                if ((_storeTaglineCtrl.text).trim().isNotEmpty)
+                  _previewWord(_storeTaglineCtrl.text.trim(),
+                      _theme['tagline']!,
+                      size: 11),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                        child: _previewButton(
+                            'Add to Cart', _theme['add_cart']!)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                        child:
+                            _previewButton('Buy Now', _theme['buy_now']!)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.s200),
+          Wrap(
+            spacing: AppSpacing.s100,
+            runSpacing: AppSpacing.s75,
+            children: [
+              FilledButton.icon(
+                onPressed: _autoMatchTheme,
+                icon: const Icon(PhosphorIconsFill.magicWand, size: 18),
+                label: const Text('Auto match'),
+              ),
+              if (_autoApplied)
+                OutlinedButton.icon(
+                  onPressed: _cancelAutoTheme,
+                  icon: const Icon(PhosphorIconsFill.arrowCounterClockwise,
+                      size: 18),
+                  label: const Text('Cancel auto'),
+                ),
+              OutlinedButton(
+                onPressed: () => setState(() {
+                  _theme = _defaultTheme();
+                  _themeBeforeAuto = null;
+                  _autoApplied = false;
+                }),
+                child: const Text('Reset default'),
+              ),
+            ],
+          ),
+          for (final (key, title) in _themeParts) ...[
+            const SizedBox(height: AppSpacing.s200),
+            _themePartEditor(key, title),
+          ],
+          const SizedBox(height: AppSpacing.s200),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton(
+              onPressed: _savingTheme ? null : _saveTheme,
+              child: Text(_savingTheme ? 'Saving…' : 'Save colours'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+
   @override
   Widget build(BuildContext context) {
     if (_loading) return const LoadingView();
@@ -663,7 +1155,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const FieldLabel('Store name', required: true),
               AppTextField(controller: _storeNameCtrl, hint: 'Prime Heaven'),
               const SizedBox(height: AppSpacing.s200),
-              const FieldLabel('Store tagline'),
+              const FieldLabel('Slogan (leave empty to hide it)'),
               AppTextField(
                   controller: _storeTaglineCtrl,
                   hint: 'PARTNER OF YOUR SWEET MOMENTS'),
@@ -708,6 +1200,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
+        const SizedBox(height: AppSpacing.s300),
+        const SectionHeader(
+          title: 'Website colours',
+          subtitle: 'Logo name words, slogan, Add to Cart and Buy Now.',
+        ),
+        _themeColoursCard(),
         const SizedBox(height: AppSpacing.s300),
         const SectionHeader(
           title: 'Tracking',
