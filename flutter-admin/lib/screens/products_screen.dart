@@ -477,6 +477,7 @@ class _VariantRow {
   final TextEditingController stock = TextEditingController();
   final TextEditingController extraPrice = TextEditingController();
   final TextEditingController image = TextEditingController();
+  final TextEditingController size = TextEditingController();
   Uint8List? pickedBytes;
   String? pickedExt;
   String? pickedMime;
@@ -485,6 +486,7 @@ class _VariantRow {
     stock.dispose();
     extraPrice.dispose();
     image.dispose();
+    size.dispose();
   }
 }
 
@@ -520,6 +522,10 @@ class _ProductFormPageState extends State<ProductFormPage> {
   late List<_VariantRow> _sizes;
   bool _saving = false;
   bool _isNew = false;
+  final List<String> _galleryUrls = [];
+  final List<(Uint8List, String, String)> _galleryPicked = [];
+  int _primaryIndex = 0;
+  final TextEditingController _sizeNames = TextEditingController();
   Uint8List? _pickedMainBytes;
   String? _pickedMainExt;
   String? _pickedMainMime;
@@ -566,11 +572,32 @@ class _ProductFormPageState extends State<ProductFormPage> {
     _colours = [];
     _sizes = [];
     if (p != null) {
+      _galleryUrls.addAll(p.gallery.where((g) => g.isNotEmpty));
+      if (_galleryUrls.isEmpty && p.image.isNotEmpty) {
+        _galleryUrls.add(p.image);
+      }
+      _primaryIndex = _galleryUrls.indexOf(p.image);
+      if (_primaryIndex < 0) _primaryIndex = 0;
+      _sizeNames.text = p.sizes.join(', ');
+    }
+    if (p != null) {
       final seenColours = <String>{};
       for (final v in p.variants) {
         final row = _VariantRow();
         row.label.text = v.label;
-        if (v.kind == 'colour') {
+        if (v.kind == 'variant') {
+          final parts = v.label.split('|');
+          row.label.text = parts.first;
+          if (parts.length > 1) row.size.text = parts[1];
+          row.stock.text = '${v.stock}';
+          for (final c in p.colors) {
+            if (c['n']?.toString() == row.label.text) {
+              row.image.text = c['img']?.toString() ?? '';
+            }
+          }
+          seenColours.add(v.label);
+          _colours.add(row);
+        } else if (v.kind == 'colour') {
           row.stock.text = '${v.stock}';
           for (final c in p.colors) {
             if (c['n']?.toString() == v.label) {
@@ -668,7 +695,17 @@ class _ProductFormPageState extends State<ProductFormPage> {
             _pickedMainBytes!, _pickedMainExt!, _pickedMainMime!);
       }
       final colorMaps = <Map<String, dynamic>>[];
-      final gallery = <String>[if (mainImage.isNotEmpty) mainImage];
+      final gallery = <String>[..._galleryUrls];
+      for (final g in _galleryPicked) {
+        gallery.add(await AdminApi.uploadProductImage(g.$1, g.$2, g.$3));
+      }
+      if (gallery.isNotEmpty) {
+        final idx = _primaryIndex.clamp(0, gallery.length - 1);
+        mainImage = gallery[idx];
+      } else if (mainImage.isNotEmpty) {
+        gallery.add(mainImage);
+      }
+      final seenColorNames = <String>{};
       for (final row in _colours) {
         if (row.label.text.trim().isEmpty) continue;
         var img = row.image.text.trim();
@@ -676,11 +713,13 @@ class _ProductFormPageState extends State<ProductFormPage> {
           img = await AdminApi.uploadProductImage(
               row.pickedBytes!, row.pickedExt!, row.pickedMime!);
         }
-        colorMaps.add({
-          'n': row.label.text.trim(),
-          'c': '#888888',
-          if (img.isNotEmpty) 'img': img,
-        });
+        if (seenColorNames.add(row.label.text.trim())) {
+          colorMaps.add({
+            'n': row.label.text.trim(),
+            'c': '#888888',
+            if (img.isNotEmpty) 'img': img,
+          });
+        }
         if (img.isNotEmpty && !gallery.contains(img)) gallery.add(img);
       }
       final product = Product(
@@ -699,7 +738,7 @@ class _ProductFormPageState extends State<ProductFormPage> {
         gallery: gallery,
         colors: colorMaps,
         colorStock: {for (final r in _colours) if (r.label.text.trim().isNotEmpty) r.label.text.trim(): int.tryParse(r.stock.text) ?? 0},
-        sizes: [for (final r in _sizes) if (r.label.text.trim().isNotEmpty) r.label.text.trim()],
+        sizes: _sizeNames.text.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList(),
         rating: widget.product?.rating ?? 0,
         reviewCount: widget.product?.reviewCount ?? 0,
         material: widget.product?.material ?? '',
@@ -723,12 +762,23 @@ class _ProductFormPageState extends State<ProductFormPage> {
           stock: int.tryParse(row.stock.text) ?? 0,
         ));
       }
-      for (final row in _sizes) {
-        if (row.label.text.trim().isEmpty) continue;
+      for (final sizeName in _sizeNames.text
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)) {
         variants.add(ProductVariant(
           productId: id,
           kind: 'size',
-          label: row.label.text.trim(),
+          label: sizeName,
+          stock: 0,
+        ));
+      }
+      for (final row in _colours) {
+        if (row.label.text.trim().isEmpty) continue;
+        variants.add(ProductVariant(
+          productId: id,
+          kind: 'variant',
+          label: '${row.label.text.trim()}|${row.size.text.trim()}',
           stock: int.tryParse(row.stock.text) ?? 0,
         ));
       }
@@ -804,6 +854,17 @@ class _ProductFormPageState extends State<ProductFormPage> {
                         InputDecoration(hintText: hint),
                   ),
                 ),
+                const SizedBox(width: AppSpacing.sm),
+                if (isColour) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: TextField(
+                      controller: row.size,
+                      decoration:
+                          const InputDecoration(hintText: 'Size'),
+                    ),
+                  ),
+                ],
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: TextField(
@@ -1059,26 +1120,92 @@ class _ProductFormPageState extends State<ProductFormPage> {
                   ],
                 ),
                 const SizedBox(height: AppSpacing.md),
+                const SizedBox(height: AppSpacing.md),
+                FieldLabel(
+                    'Product photos (${_galleryUrls.length + _galleryPicked.length}/25) — tap star for primary'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (var i = 0;
+                        i < _galleryUrls.length + _galleryPicked.length;
+                        i++)
+                      Stack(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: SizedBox(
+                              width: 72,
+                              height: 72,
+                              child: i < _galleryUrls.length
+                                  ? AppThumb(src: _galleryUrls[i])
+                                  : Image.memory(
+                                      _galleryPicked[i - _galleryUrls.length].$1,
+                                      fit: BoxFit.cover),
+                            ),
+                          ),
+                          Positioned(
+                            right: 0,
+                            top: 0,
+                            child: IconButton(
+                              icon: Icon(
+                                i == _primaryIndex
+                                    ? PhosphorIconsFill.star
+                                    : PhosphorIconsBold.star,
+                                color: i == _primaryIndex
+                                    ? Colors.amber
+                                    : Colors.white,
+                                size: 20,
+                              ),
+                              onPressed: () =>
+                                  setState(() => _primaryIndex = i),
+                            ),
+                          ),
+                          Positioned(
+                            left: 0,
+                            top: 0,
+                            child: IconButton(
+                              icon: const Icon(PhosphorIconsBold.x,
+                                  color: Colors.white, size: 18),
+                              onPressed: () => setState(() {
+                                if (i < _galleryUrls.length) {
+                                  _galleryUrls.removeAt(i);
+                                } else {
+                                  _galleryPicked
+                                      .removeAt(i - _galleryUrls.length);
+                                }
+                                if (_primaryIndex > 0) _primaryIndex--;
+                              }),
+                            ),
+                          ),
+                        ],
+                      ),
+                    if (_galleryUrls.length + _galleryPicked.length < 25)
+                      OutlinedButton.icon(
+                        onPressed: () => _pickPhoto((b, e, m) => setState(
+                            () => _galleryPicked.add((b, e, m)))),
+                        icon: const Icon(PhosphorIconsBold.plus, size: 18),
+                        label: const Text('Add photo'),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.md),
                 const FieldLabel('Video URL'),
                 AppTextField(
                   controller: _videoUrl,
                   hint: 'https://… (optional)',
                 ),
                 const SizedBox(height: AppSpacing.lg),
+                const FieldLabel('Sizes first (comma separated)'),
+                AppTextField(
+                    controller: _sizeNames, hint: 'S, M, L, XL'),
+                const SizedBox(height: AppSpacing.md),
                 _variantSection(
-                  title: 'Colours',
-                  hint: 'Colour name, e.g. Red',
+                  title: 'Variants (colour + size + quantity)',
+                  hint: 'Colour, e.g. Red',
                   rows: _colours,
                   isColour: true,
                   onAdd: () => setState(() => _colours.add(_VariantRow())),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                _variantSection(
-                  title: 'Sizes',
-                  hint: 'Size, e.g. M',
-                  rows: _sizes,
-                  isColour: false,
-                  onAdd: () => setState(() => _sizes.add(_VariantRow())),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 SwitchListTile(
