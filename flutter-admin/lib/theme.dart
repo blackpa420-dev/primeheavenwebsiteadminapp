@@ -365,6 +365,7 @@ ThemeData appTheme() {
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
+      hintStyle: const TextStyle(color: Color(0xFF9A94A8), fontWeight: FontWeight.w400),
       filled: true,
       fillColor: AppColors.surface,
       border: OutlineInputBorder(
