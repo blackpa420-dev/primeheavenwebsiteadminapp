@@ -449,10 +449,15 @@ class _VariantRow {
   final TextEditingController label = TextEditingController();
   final TextEditingController stock = TextEditingController();
   final TextEditingController extraPrice = TextEditingController();
+  final TextEditingController image = TextEditingController();
+  Uint8List? pickedBytes;
+  String? pickedExt;
+  String? pickedMime;
   void dispose() {
     label.dispose();
     stock.dispose();
     extraPrice.dispose();
+    image.dispose();
   }
 }
 
@@ -488,6 +493,26 @@ class _ProductFormPageState extends State<ProductFormPage> {
   late List<_VariantRow> _sizes;
   bool _saving = false;
   bool _isNew = false;
+  Uint8List? _pickedMainBytes;
+  String? _pickedMainExt;
+  String? _pickedMainMime;
+
+  Future<void> _pickPhoto(void Function(Uint8List, String, String) onPick) async {
+    final picked = await openFile(acceptedTypeGroups: const <XTypeGroup>[
+      XTypeGroup(
+          label: 'Product photo',
+          extensions: <String>['png', 'jpg', 'jpeg', 'webp']),
+    ]);
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+    if (bytes.length > 5 * 1024 * 1024) {
+      if (mounted) showError(context, 'Photo must be 5 MB or smaller');
+      return;
+    }
+    final ext = picked.name.split('.').last.toLowerCase();
+    onPick(bytes, ext == 'jpeg' ? 'jpg' : ext,
+        ext == 'png' ? 'image/png' : (ext == 'webp' ? 'image/webp' : 'image/jpeg'));
+  }
 
   @override
   void initState() {
@@ -519,6 +544,11 @@ class _ProductFormPageState extends State<ProductFormPage> {
         row.label.text = v.label;
         if (v.kind == 'colour') {
           row.stock.text = '${v.stock}';
+          for (final c in p.colors) {
+            if (c['n']?.toString() == v.label) {
+              row.image.text = c['img']?.toString() ?? '';
+            }
+          }
           _colours.add(row);
         } else {
           row.extraPrice.text = '${v.extraPrice}';
@@ -585,6 +615,27 @@ class _ProductFormPageState extends State<ProductFormPage> {
         final existing = await Supa.getOne('products', 'slug', slug);
         if (existing != null) slug = '$slug-$id';
       }
+      var mainImage = _image.text.trim();
+      if (_pickedMainBytes != null) {
+        mainImage = await AdminApi.uploadProductImage(
+            _pickedMainBytes!, _pickedMainExt!, _pickedMainMime!);
+      }
+      final colorMaps = <Map<String, dynamic>>[];
+      final gallery = <String>[if (mainImage.isNotEmpty) mainImage];
+      for (final row in _colours) {
+        if (row.label.text.trim().isEmpty) continue;
+        var img = row.image.text.trim();
+        if (row.pickedBytes != null) {
+          img = await AdminApi.uploadProductImage(
+              row.pickedBytes!, row.pickedExt!, row.pickedMime!);
+        }
+        colorMaps.add({
+          'n': row.label.text.trim(),
+          'c': '#888888',
+          if (img.isNotEmpty) 'img': img,
+        });
+        if (img.isNotEmpty && !gallery.contains(img)) gallery.add(img);
+      }
       final product = Product(
         id: id,
         nameEn: _nameEn.text.trim(),
@@ -597,7 +648,15 @@ class _ProductFormPageState extends State<ProductFormPage> {
         price: price,
         oldPrice: oldPrice,
         stock: stock,
-        image: _image.text.trim(),
+        image: mainImage,
+        gallery: gallery,
+        colors: colorMaps,
+        sizes: [for (final r in _sizes) if (r.label.text.trim().isNotEmpty) r.label.text.trim()],
+        rating: widget.product?.rating ?? 0,
+        reviewCount: widget.product?.reviewCount ?? 0,
+        material: widget.product?.material ?? '',
+        occasion: widget.product?.occasion ?? '',
+        specs: widget.product?.specs ?? const [],
         videoUrl: _videoUrl.text.trim(),
         sizeGuide: _sizeGuide,
         description: _description.text.trim(),
@@ -684,7 +743,10 @@ class _ProductFormPageState extends State<ProductFormPage> {
         for (final row in rows)
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
               children: [
                 Expanded(
                   flex: 2,
@@ -713,6 +775,45 @@ class _ProductFormPageState extends State<ProductFormPage> {
                   icon: const Icon(PhosphorIconsBold.trash,
                       size: 18, color: AppColors.bad),
                 ),
+                ],
+                ),
+                if (isColour)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: SizedBox(
+                            width: 52,
+                            height: 52,
+                            child: row.pickedBytes != null
+                                ? Image.memory(row.pickedBytes!, fit: BoxFit.cover)
+                                : AppThumb(src: row.image.text.trim()),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        OutlinedButton.icon(
+                          onPressed: () => _pickPhoto((b, e, m) => setState(() {
+                            row.pickedBytes = b;
+                            row.pickedExt = e;
+                            row.pickedMime = m;
+                          })),
+                          icon: const Icon(PhosphorIconsBold.uploadSimple, size: 16),
+                          label: const Text('Colour photo'),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: TextField(
+                            controller: row.image,
+                            decoration: const InputDecoration(
+                                hintText: 'or photo URL for this colour'),
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
@@ -876,10 +977,43 @@ class _ProductFormPageState extends State<ProductFormPage> {
                   ),
                 ],
                 const SizedBox(height: AppSpacing.md),
-                const FieldLabel('Photo (image URL)'),
-                AppTextField(
-                  controller: _image,
-                  hint: 'https://…',
+                const FieldLabel('Main photo (upload or image URL)'),
+                Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: SizedBox(
+                        width: 84,
+                        height: 84,
+                        child: _pickedMainBytes != null
+                            ? Image.memory(_pickedMainBytes!, fit: BoxFit.cover)
+                            : AppThumb(src: _image.text.trim()),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () => _pickPhoto((b, e, m) => setState(() {
+                              _pickedMainBytes = b;
+                              _pickedMainExt = e;
+                              _pickedMainMime = m;
+                            })),
+                            icon: const Icon(PhosphorIconsBold.uploadSimple, size: 18),
+                            label: const Text('Upload photo'),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          AppTextField(
+                            controller: _image,
+                            hint: 'or paste https://…',
+                            onChanged: (_) => setState(() {}),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: AppSpacing.md),
                 const FieldLabel('Video URL'),
