@@ -167,6 +167,14 @@ class AdminApi {
     return Supa.publicStorageUrl(storeLogoBucket, path);
   }
 
+  static Future<String> uploadBannerImage(
+      Uint8List bytes, String extension, String contentType) async {
+    final path =
+        'banners/${DateTime.now().millisecondsSinceEpoch}.$extension';
+    await Supa.uploadStorageObject(storeLogoBucket, path, bytes, contentType);
+    return Supa.publicStorageUrl(storeLogoBucket, path);
+  }
+
   static Future<bool> removeStoreLogo() async {
     final settings = await getSettings();
     final oldPath = settings.get('store_logo_path');
