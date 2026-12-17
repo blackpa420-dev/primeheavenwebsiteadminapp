@@ -165,7 +165,7 @@ class Supa {
   }) async {
     final uri = Uri.parse(
         '${SupabaseConfig.url}/storage/v1/object/$bucket/$path');
-    final res = await http.post(
+    final res = await (upsert ? http.put : http.post)(
       uri,
       headers: {
         'apikey': SupabaseConfig.anonKey,
