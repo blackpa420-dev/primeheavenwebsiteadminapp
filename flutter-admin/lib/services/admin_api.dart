@@ -160,7 +160,7 @@ class AdminApi {
   /// the built-in logo) and the file deleted from Storage.
   /// Upload a category image to the same public bucket; returns its URL.
   static Future<String> uploadCategoryImage(
-      List<int> bytes, String extension, String contentType) async {
+      Uint8List bytes, String extension, String contentType) async {
     final path =
         'categories/${DateTime.now().millisecondsSinceEpoch}.$extension';
     await Supa.uploadStorageObject(storeLogoBucket, path, bytes, contentType);
