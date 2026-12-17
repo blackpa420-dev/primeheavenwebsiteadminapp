@@ -195,7 +195,7 @@ class _HomepageScreenState extends State<HomepageScreen> {
                 const SizedBox(height: AppSpacing.s200),
                 const FieldLabel('Banner image'),
                 const Text(
-                  'Size: 1600×900 px recommended (16:9). Minimum 1200×675, maximum 2400×1350, file up to 2 MB. Up to 10 banners.',
+                  'Exact size: 1600×900 px (16:9) for full view with no cropping. Keep important text/logo at least 60 px away from all edges. Minimum 1200×675, maximum 2400×1350, file up to 2 MB. Up to 10 banners.',
                   style: AppText.caption,
                 ),
                 const SizedBox(height: AppSpacing.s100),
@@ -616,65 +616,59 @@ class _HomepageScreenState extends State<HomepageScreen> {
                   padding:
                       const EdgeInsets.only(bottom: AppSpacing.s100),
                   child: AdminCard(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: SizedBox(
-                      width: 96,
-                      height: 54,
+                    borderRadius: BorderRadius.circular(12),
+                    child: AspectRatio(
+                      aspectRatio: 16 / 9,
                       child: banner.image.startsWith('http')
                           ? Image.network(banner.image,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) =>
-                                  _iconTile(PhosphorIconsFill.image))
-                          : _iconTile(PhosphorIconsFill.image),
+                              errorBuilder: (_, __, ___) => Container(
+                                  color: AppColors.accentSoft,
+                                  child: const Center(
+                                      child: Text('Image load failed'))))
+                          : Container(
+                              color: AppColors.accentSoft,
+                              child: const Center(child: Text('No image'))),
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.s100),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(banner.title, style: AppText.cardTitle),
-                        if (banner.image.isNotEmpty) ...[
-                          const SizedBox(height: AppSpacing.s50),
-                          Text(
-                            banner.image,
-                            style: AppText.bodySecondary,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                        const SizedBox(height: AppSpacing.s50),
-                        Text(
-                          [
-                            if ((banner.linkCategory ?? '').isNotEmpty)
-                              'Link: ${banner.linkCategory}',
-                            'Position: ${banner.position}',
-                          ].join('  ·  '),
-                          style: AppText.caption,
+                  const SizedBox(height: AppSpacing.s100),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(banner.title,
+                                style: AppText.cardTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis),
+                            Text('Position ${banner.position + 1}',
+                                style: AppText.bodySecondary),
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
-                  Switch(
-                    value: banner.visible,
-                    activeColor: AppColors.accent,
-                    onChanged: (v) => _toggleBanner(banner, v),
-                  ),
-                  IconButton(
-                    onPressed: () => _showBannerDialog(existing: banner),
-                    icon: const Icon(PhosphorIconsFill.pencilSimple,
-                        size: AppIcons.size),
-                    tooltip: 'Edit banner',
-                  ),
-                  IconButton(
-                    onPressed: () => _deleteBanner(banner),
-                    icon: const Icon(PhosphorIconsFill.trash,
-                        size: AppIcons.size, color: AppColors.bad),
-                    tooltip: 'Delete banner',
+                      ),
+                      Switch(
+                        value: banner.visible,
+                        activeColor: AppColors.accent,
+                        onChanged: (v) => _toggleBanner(banner, v),
+                      ),
+                      IconButton(
+                        onPressed: () => _showBannerDialog(existing: banner),
+                        icon: const Icon(PhosphorIconsFill.pencilSimple,
+                            size: AppIcons.size),
+                        tooltip: 'Edit banner',
+                      ),
+                      IconButton(
+                        onPressed: () => _deleteBanner(banner),
+                        icon: const Icon(PhosphorIconsFill.trash,
+                            size: AppIcons.size, color: AppColors.bad),
+                        tooltip: 'Delete banner',
+                      ),
+                    ],
                   ),
                 ],
               ),

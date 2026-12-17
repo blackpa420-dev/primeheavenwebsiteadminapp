@@ -43,6 +43,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
   AppSettings? _settings;
   List<AdminUser> _users = [];
   bool _settingsApplied = false;
+  final Set<int> _collapsed = {2, 3, 4, 5, 6};
+
+  Widget _groupHeader(int n, String title, String subtitle) {
+    final open = !_collapsed.contains(n);
+    return InkWell(
+      onTap: () => setState(() => open ? _collapsed.add(n) : _collapsed.remove(n)),
+      child: Row(children: [
+        Expanded(child: SectionHeader(title: title, subtitle: subtitle)),
+        Icon(open ? PhosphorIconsFill.caretUp : PhosphorIconsFill.caretDown, size: 22, color: AppColors.accent),
+      ]),
+    );
+  }
 
   final _storeNameCtrl = TextEditingController();
   final _storeTaglineCtrl = TextEditingController();
@@ -1181,10 +1193,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const SizedBox(height: AppSpacing.s300),
-        const SectionHeader(
-          title: '1. Store & logo',
-          subtitle: 'Store name, slogan, logo and support contact on the website.',
-        ),
+        _groupHeader(1, '1. Store & logo', 'Store name, slogan, logo and support contact on the website.'),
+        if (!_collapsed.contains(1)) ...[
         AdminCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1282,17 +1292,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
+        ],
         const SizedBox(height: AppSpacing.s300),
-        const SectionHeader(
-          title: '2. Website design colours & flash timer',
-          subtitle: 'Logo words, buttons, category outline, search bar, timer cards and flash sale duration.',
-        ),
+        _groupHeader(2, '2. Website design colours & flash timer', 'Logo words, buttons, category outline, search bar, timer cards and flash sale duration.'),
+        if (!_collapsed.contains(2)) ...[
         _themeColoursCard(),
+        ],
         const SizedBox(height: AppSpacing.s300),
-        const SectionHeader(
-          title: '3. Tracking & SEO',
-          subtitle: 'Meta Pixel, GA4 and sitemap for ads and Google.',
-        ),
+        _groupHeader(3, '3. Tracking & SEO', 'Meta Pixel, GA4 and sitemap for ads and Google.'),
+        if (!_collapsed.contains(3)) ...[
         AdminCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1363,11 +1371,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
+        ],
         const SizedBox(height: AppSpacing.s300),
-        const SectionHeader(
-          title: '4. Notifications & stock alert',
-          subtitle: 'New order and low stock notifications.',
-        ),
+        _groupHeader(4, '4. Notifications & stock alert', 'New order and low stock notifications.'),
+        if (!_collapsed.contains(4)) ...[
         AdminCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1422,11 +1429,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
+        ],
         const SizedBox(height: AppSpacing.s300),
-        const SectionHeader(
-          title: '5. Integrations',
-          subtitle: 'Payment gateway, courier and SMS providers.',
-        ),
+        _groupHeader(5, '5. Integrations', 'Payment gateway, courier and SMS providers.'),
+        if (!_collapsed.contains(5)) ...[
         _integrationCard(
           icon: PhosphorIconsFill.wallet,
           name: 'bKash Payment Gateway',
@@ -1456,16 +1462,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
           name: 'SMS provider',
           note: 'Not connected yet. No SMS is sent from this app.',
         ),
+        ],
         const SizedBox(height: AppSpacing.s300),
-        SectionHeader(
-          title: 'Admin users',
-          subtitle: 'People who can open this admin app.',
-          trailing: FilledButton.icon(
+        _groupHeader(6, 'Admin users', 'People who can open this admin app.'),
+        if (!_collapsed.contains(6)) ...[
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.icon(
             onPressed: _showAddUserDialog,
             icon: const Icon(PhosphorIconsFill.plus, size: 18),
             label: const Text('Add user'),
           ),
         ),
+        const SizedBox(height: AppSpacing.s100),
         if (_users.isEmpty)
           const EmptyState(
             icon: PhosphorIconsFill.users,
@@ -1540,8 +1549,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
+        ],
         const SizedBox(height: AppSpacing.s300),
-        const SectionHeader(title: '6. Danger zone', subtitle: 'Careful — these actions cannot be undone.'),
+        _groupHeader(7, '6. Danger zone', 'Careful — these actions cannot be undone.'),
+        if (!_collapsed.contains(7)) ...[
         Container(
           padding: const EdgeInsets.all(AppSpacing.card),
           decoration: BoxDecoration(
@@ -1563,6 +1574,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ],
           ),
         ),
+        ],
       ],
     );
   }
