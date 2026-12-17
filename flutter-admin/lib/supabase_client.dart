@@ -160,8 +160,9 @@ class Supa {
     String bucket,
     String path,
     Uint8List bytes,
-    String contentType,
-  ) async {
+    String contentType, {
+    bool upsert = false,
+  }) async {
     final uri = Uri.parse(
         '${SupabaseConfig.url}/storage/v1/object/$bucket/$path');
     final res = await http.post(
@@ -170,7 +171,7 @@ class Supa {
         'apikey': SupabaseConfig.anonKey,
         'Authorization': 'Bearer ${SupabaseConfig.anonKey}',
         'Content-Type': contentType,
-        'x-upsert': 'false',
+        'x-upsert': upsert ? 'true' : 'false',
         'cache-control': '3600',
       },
       body: bytes,
