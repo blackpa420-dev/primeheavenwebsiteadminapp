@@ -69,9 +69,11 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
   }
 
   Future<void> _openForm({Category? category}) async {
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => _CategoryFormDialog(category: category, all: _categories),
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (ctx) =>
+            _CategoryFormPage(category: category, all: _categories),
+      ),
     );
     if (saved == true) _load();
   }
@@ -134,20 +136,23 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                 'Add your first category — products are grouped by category on the shop.',
           )
         else
-          GridView.count(
-            crossAxisCount: columns,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: AppSpacing.md,
-            crossAxisSpacing: AppSpacing.md,
-            childAspectRatio: 1.15,
+          Column(
             children: [
               for (final c in _categories)
-                _CategoryCard(
-                  category: c,
-                  onToggle: (v) => _toggleVisible(c, v),
-                  onEdit: () => _openForm(category: c),
-                  onDelete: () => _delete(c),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                  child: _CategoryCard(
+                    category: c,
+                    parentName: c.parentId == null
+                        ? null
+                        : _categories
+                            .where((x) => x.id == c.parentId)
+                            .map((x) => x.nameEn)
+                            .firstOrNull,
+                    onToggle: (v) => _toggleVisible(c, v),
+                    onEdit: () => _openForm(category: c),
+                    onDelete: () => _delete(c),
+                  ),
                 ),
             ],
           ),
@@ -158,11 +163,13 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
 
 class _CategoryCard extends StatelessWidget {
   final Category category;
+  final String? parentName;
   final ValueChanged<bool> onToggle;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
   const _CategoryCard({
     required this.category,
+    required this.parentName,
     required this.onToggle,
     required this.onEdit,
     required this.onDelete,
@@ -171,63 +178,70 @@ class _CategoryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AdminCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          Row(
-            children: [
-              Container(
-                width: AppSpacing.iconTile,
-                height: AppSpacing.iconTile,
-                decoration: BoxDecoration(
-                  color: AppColors.accentSoft,
-                  borderRadius: BorderRadius.circular(category.imageRadius * 0.4),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: AppThumb(
-                  src: category.image,
-                  iconSize: AppSpacing.iconSize,
-                  fallbackIcon: PhosphorIconsFill.squaresFour,
-                  fallbackColor: AppColors.accent,
-                ),
-              ),
-              const Spacer(),
-              IconButton(
-                onPressed: onEdit,
-                icon: const Icon(PhosphorIconsBold.pencilSimple, size: 18),
-                tooltip: 'Edit',
-              ),
-              IconButton(
-                onPressed: onDelete,
-                icon: const Icon(PhosphorIconsBold.trash,
-                    size: 18, color: AppColors.bad),
-                tooltip: 'Delete',
-              ),
-            ],
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: AppColors.accentSoft,
+              borderRadius:
+                  BorderRadius.circular(category.imageRadius * 0.64),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: AppThumb(
+              src: category.image,
+              iconSize: 26,
+              fallbackIcon: PhosphorIconsFill.squaresFour,
+              fallbackColor: AppColors.accent,
+            ),
           ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(category.nameEn,
-              style: AppTextStyles.bodyBold,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis),
-          if (category.nameBn.isNotEmpty)
-            Text(category.nameBn,
-                style: AppTextStyles.bodySmall,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis),
-          Text(
-            '${category.productCount} products',
-            style: AppTextStyles.caption,
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(category.nameEn,
+                    style: AppTextStyles.bodyBold,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis),
+                if (category.nameBn.isNotEmpty)
+                  Text(category.nameBn,
+                      style: AppTextStyles.bodySmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                Text(
+                  parentName == null
+                      ? 'Main category · ${category.productCount} products'
+                      : 'Sub of $parentName · ${category.productCount} products',
+                  style: AppTextStyles.caption,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(category.visible ? 'Shown on shop' : 'Hidden',
+                    style: AppTextStyles.label),
+              ],
+            ),
           ),
-          const Spacer(),
-          Row(
+          Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Text(category.visible ? 'Shown' : 'Hidden',
-                  style: AppTextStyles.label),
-              const Spacer(),
-              Switch(
-                value: category.visible,
-                onChanged: onToggle,
+              Switch(value: category.visible, onChanged: onToggle),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    onPressed: onEdit,
+                    icon: const Icon(PhosphorIconsBold.pencilSimple, size: 20),
+                    tooltip: 'Edit',
+                  ),
+                  IconButton(
+                    onPressed: onDelete,
+                    icon: const Icon(PhosphorIconsBold.trash,
+                        size: 20, color: AppColors.bad),
+                    tooltip: 'Delete',
+                  ),
+                ],
               ),
             ],
           ),
@@ -237,16 +251,16 @@ class _CategoryCard extends StatelessWidget {
   }
 }
 
-class _CategoryFormDialog extends StatefulWidget {
+class _CategoryFormPage extends StatefulWidget {
   final Category? category;
   final List<Category> all;
-  const _CategoryFormDialog({required this.category, required this.all});
+  const _CategoryFormPage({required this.category, required this.all});
 
   @override
-  State<_CategoryFormDialog> createState() => _CategoryFormDialogState();
+  State<_CategoryFormPage> createState() => _CategoryFormPageState();
 }
 
-class _CategoryFormDialogState extends State<_CategoryFormDialog> {
+class _CategoryFormPageState extends State<_CategoryFormPage> {
   late final TextEditingController _nameEn;
   late final TextEditingController _nameBn;
   late final TextEditingController _slug;
@@ -348,14 +362,13 @@ class _CategoryFormDialogState extends State<_CategoryFormDialog> {
   @override
   Widget build(BuildContext context) {
     final isNew = widget.category == null;
-    return AlertDialog(
-      title: Text(isNew ? 'Add category' : 'Edit category',
-          style: AppTextStyles.sectionTitle),
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(isNew ? 'Add category' : 'Edit category'),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const FieldLabel('Name (English)', required: true),
@@ -395,8 +408,8 @@ class _CategoryFormDialogState extends State<_CategoryFormDialog> {
               Row(
                 children: [
                   Container(
-                    width: 64,
-                    height: 64,
+                    width: 120,
+                    height: 120,
                     decoration: BoxDecoration(
                       color: AppColors.accentSoft,
                       borderRadius:
@@ -440,20 +453,29 @@ class _CategoryFormDialogState extends State<_CategoryFormDialog> {
                 value: _visible,
                 onChanged: (v) => setState(() => _visible = v),
               ),
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(context).pop(false),
+                      child: const Text('Cancel'),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: _saving ? null : _save,
+                      child: Text(_saving
+                          ? 'Saving…'
+                          : (isNew ? 'Add category' : 'Save changes')),
+                    ),
+                  ),
+                ],
+              ),
             ],
-          ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: _saving ? null : _save,
-          child: Text(isNew ? 'Add category' : 'Save changes'),
-        ),
-      ],
     );
   }
 }
