@@ -713,6 +713,9 @@ class Banner {
   final String title;
   final String image;
   final String? linkCategory;
+  final String linkUrl;
+  final String overlayText;
+  final String textPosition;
   final int position;
   final bool visible;
 
@@ -721,6 +724,9 @@ class Banner {
     required this.title,
     this.image = '',
     this.linkCategory,
+    this.linkUrl = '',
+    this.overlayText = '',
+    this.textPosition = 'bottom',
     this.position = 0,
     this.visible = true,
   });
@@ -730,6 +736,9 @@ class Banner {
         title: _asString(j['title']),
         image: _asString(j['image']),
         linkCategory: j['link_category']?.toString(),
+        linkUrl: _asString(j['link_url']),
+        overlayText: _asString(j['overlay_text']),
+        textPosition: _asString(j['text_position'], 'bottom'),
         position: _asInt(j['position']),
         visible: _asBool(j['visible'], true),
       );
@@ -738,6 +747,9 @@ class Banner {
         'title': title,
         'image': image,
         'link_category': linkCategory,
+        'link_url': linkUrl,
+        'overlay_text': overlayText,
+        'text_position': textPosition,
         'position': position,
         'visible': visible,
       };
