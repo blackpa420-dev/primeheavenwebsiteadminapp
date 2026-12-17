@@ -59,6 +59,8 @@ class Category {
   final String nameEn;
   final String nameBn;
   final String image;
+  final int? parentId;
+  final int imageRadius;
   final int position;
   bool visible;
   int productCount = 0; // filled client-side, not a DB column
@@ -69,6 +71,8 @@ class Category {
     required this.nameEn,
     required this.nameBn,
     this.image = '',
+    this.parentId,
+    this.imageRadius = 50,
     this.position = 0,
     this.visible = true,
   });
@@ -79,6 +83,10 @@ class Category {
         nameEn: _asString(j['name_en']),
         nameBn: _asString(j['name_bn']),
         image: _asString(j['image']),
+        parentId: j['parent_id'] == null ? null : _asInt(j['parent_id']),
+        imageRadius: j['image_radius'] == null
+            ? 50
+            : _asInt(j['image_radius']).clamp(0, 50),
         position: _asInt(j['position']),
         visible: _asBool(j['visible'], true),
       );
@@ -88,6 +96,8 @@ class Category {
         'name_en': nameEn,
         'name_bn': nameBn,
         'image': image,
+        'parent_id': parentId,
+        'image_radius': imageRadius,
         'position': position,
         'visible': visible,
       };
