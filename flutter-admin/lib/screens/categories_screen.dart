@@ -359,7 +359,7 @@ class _CategoryFormPageState extends State<_CategoryFormPage> {
       showError(context, 'Category name is required');
       return;
     }
-    var slug = _slug.text.trim();
+    var slug = widget.category?.slug ?? _slug.text.trim();
     if (slug.isEmpty) {
       slug = _nameEn.text
           .trim()
@@ -419,6 +419,7 @@ class _CategoryFormPageState extends State<_CategoryFormPage> {
               AppTextField(
                 controller: _slug,
                 hint: 'jamdani (auto from name if empty)',
+                enabled: widget.category == null,
               ),
               const SizedBox(height: AppSpacing.md),
               const FieldLabel('Image URL (or upload below)'),
