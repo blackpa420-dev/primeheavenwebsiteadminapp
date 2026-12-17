@@ -95,7 +95,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Future<void> _loadAll() async {
     setState(() {
-      _loading = true;
+      if (!_settingsApplied) _loading = true;
       _error = null;
     });
     try {
@@ -991,13 +991,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             ChoiceChip(
-              label: const Text('Solid'),
+              label: Text('Solid',
+                  style: TextStyle(
+                      color: !gradient ? Colors.white : null,
+                      fontWeight: FontWeight.w700)),
+              selectedColor: AppColors.accent,
+              checkmarkColor: Colors.white,
               selected: !gradient,
               onSelected: (_) =>
                   setState(() => _theme[partKey]!['mode'] = 'solid'),
             ),
             ChoiceChip(
-              label: const Text('Gradient'),
+              label: Text('Gradient',
+                  style: TextStyle(
+                      color: gradient ? Colors.white : null,
+                      fontWeight: FontWeight.w700)),
+              selectedColor: AppColors.accent,
+              checkmarkColor: Colors.white,
               selected: gradient,
               onSelected: (_) =>
                   setState(() => _theme[partKey]!['mode'] = 'gradient'),

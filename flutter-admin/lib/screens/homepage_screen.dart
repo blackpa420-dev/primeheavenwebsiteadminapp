@@ -11,6 +11,9 @@
 //     to edit. They are saved verbatim with saveSetting; they are not
 //     part of AppSettings.defaults.
 
+import 'dart:typed_data';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart' hide Banner;
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../models.dart';
@@ -110,6 +113,9 @@ class _HomepageScreenState extends State<HomepageScreen> {
       title: b.title,
       image: b.image,
       linkCategory: b.linkCategory,
+      linkUrl: b.linkUrl,
+      overlayText: b.overlayText,
+      textPosition: b.textPosition,
       position: b.position,
       visible: visible ?? b.visible,
     );
@@ -164,6 +170,13 @@ class _HomepageScreenState extends State<HomepageScreen> {
         TextEditingController(text: existing?.linkCategory ?? '');
     final positionCtrl = TextEditingController(
         text: existing == null ? '0' : existing.position.toString());
+    final overlayCtrl =
+        TextEditingController(text: existing?.overlayText ?? '');
+    final urlCtrl = TextEditingController(text: existing?.linkUrl ?? '');
+    var textPosition = existing?.textPosition ?? 'bottom';
+    Uint8List? pickedBytes;
+    String? pickedExt;
+    String? pickedMime;
     var saving = false;
 
     final saved = await showDialog<bool>(
@@ -180,8 +193,73 @@ class _HomepageScreenState extends State<HomepageScreen> {
                 const FieldLabel('Title', required: true),
                 AppTextField(controller: titleCtrl, hint: 'Banner title'),
                 const SizedBox(height: AppSpacing.s200),
-                const FieldLabel('Image URL'),
+                const FieldLabel('Banner image'),
+                const Text(
+                  'Size: 1600×900 px recommended (16:9). Minimum 1200×675, maximum 2400×1350, file up to 2 MB. Up to 10 banners.',
+                  style: AppText.caption,
+                ),
+                const SizedBox(height: AppSpacing.s100),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    final picked =
+                        await openFile(acceptedTypeGroups: const <XTypeGroup>[
+                      XTypeGroup(
+                          label: 'Banner image',
+                          extensions: <String>[
+                            'png',
+                            'jpg',
+                            'jpeg',
+                            'webp'
+                          ]),
+                    ]);
+                    if (picked == null) return;
+                    final bytes = await picked.readAsBytes();
+                    if (bytes.length > 2 * 1024 * 1024) {
+                      if (ctx.mounted) {
+                        showError(ctx, 'Image must be 2 MB or smaller');
+                      }
+                      return;
+                    }
+                    final ext = picked.name.split('.').last.toLowerCase();
+                    setDialogState(() {
+                      pickedBytes = bytes;
+                      pickedExt = ext == 'jpeg' ? 'jpg' : ext;
+                      pickedMime = ext == 'png'
+                          ? 'image/png'
+                          : (ext == 'webp' ? 'image/webp' : 'image/jpeg');
+                    });
+                  },
+                  icon: const Icon(PhosphorIconsFill.uploadSimple, size: 18),
+                  label: Text(pickedBytes == null
+                      ? 'Upload banner image'
+                      : 'Image selected ✓'),
+                ),
+                const SizedBox(height: AppSpacing.s200),
+                const FieldLabel('Image URL (optional, if not uploading)'),
                 AppTextField(controller: imageCtrl, hint: 'https://…'),
+                const SizedBox(height: AppSpacing.s200),
+                const FieldLabel('Text on banner (optional)'),
+                AppTextField(
+                    controller: overlayCtrl, hint: 'Text shown on banner'),
+                const SizedBox(height: AppSpacing.s100),
+                DropdownButtonFormField<String>(
+                  initialValue: textPosition,
+                  isExpanded: true,
+                  items: const [
+                    DropdownMenuItem(value: 'top', child: Text('Text at top')),
+                    DropdownMenuItem(
+                        value: 'center', child: Text('Text in middle')),
+                    DropdownMenuItem(
+                        value: 'bottom', child: Text('Text at bottom')),
+                  ],
+                  onChanged: (v) =>
+                      setDialogState(() => textPosition = v ?? 'bottom'),
+                ),
+                const SizedBox(height: AppSpacing.s200),
+                const FieldLabel('Hyperlink (optional)'),
+                AppTextField(
+                    controller: urlCtrl,
+                    hint: 'https://… (empty = no link)'),
                 const SizedBox(height: AppSpacing.s200),
                 const FieldLabel('Link category'),
                 AppTextField(controller: linkCtrl, hint: 'Category slug'),
@@ -207,10 +285,18 @@ class _HomepageScreenState extends State<HomepageScreen> {
                       if (titleCtrl.text.trim().isEmpty) return;
                       setDialogState(() => saving = true);
                       try {
+                        var image = imageCtrl.text.trim();
+                        if (pickedBytes != null) {
+                          image = await AdminApi.uploadBannerImage(
+                              pickedBytes!, pickedExt!, pickedMime!);
+                        }
                         await AdminApi.saveBanner(Banner(
                           id: existing?.id,
                           title: titleCtrl.text.trim(),
-                          image: imageCtrl.text.trim(),
+                          image: image,
+                          linkUrl: urlCtrl.text.trim(),
+                          overlayText: overlayCtrl.text.trim(),
+                          textPosition: textPosition,
                           linkCategory: linkCtrl.text.trim().isEmpty
                               ? null
                               : linkCtrl.text.trim(),
@@ -235,6 +321,8 @@ class _HomepageScreenState extends State<HomepageScreen> {
     imageCtrl.dispose();
     linkCtrl.dispose();
     positionCtrl.dispose();
+    overlayCtrl.dispose();
+    urlCtrl.dispose();
     if (saved == true) {
       if (!mounted) return;
       showSuccess(
@@ -418,9 +506,11 @@ class _HomepageScreenState extends State<HomepageScreen> {
       children: [
         SectionHeader(
           title: 'Banners',
-          subtitle: 'Hero banners shown on the storefront homepage.',
+          subtitle: 'Hero banners (1600×900, up to 10). Drag to reorder.',
           trailing: FilledButton.icon(
-            onPressed: () => _showBannerDialog(),
+            onPressed: _banners.length >= 10
+                ? null
+                : () => _showBannerDialog(),
             icon: const Icon(PhosphorIconsFill.plus, size: 18),
             label: const Text('Add banner'),
           ),
@@ -432,8 +522,44 @@ class _HomepageScreenState extends State<HomepageScreen> {
             subtitle: 'Add a banner to show it on the homepage.',
           )
         else
-          for (final banner in _banners) ...[
-            AdminCard(
+          ReorderableListView(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            onReorder: (oldIndex, newIndex) async {
+              setState(() {
+                if (newIndex > oldIndex) newIndex -= 1;
+                final item = _banners.removeAt(oldIndex);
+                _banners.insert(newIndex, item);
+              });
+              try {
+                for (var i = 0; i < _banners.length; i++) {
+                  final b = _banners[i];
+                  if (b.id != null && b.position != i) {
+                    await AdminApi.saveBanner(Banner(
+                      id: b.id,
+                      title: b.title,
+                      image: b.image,
+                      linkCategory: b.linkCategory,
+                      linkUrl: b.linkUrl,
+                      overlayText: b.overlayText,
+                      textPosition: b.textPosition,
+                      position: i,
+                      visible: b.visible,
+                    ));
+                  }
+                }
+                if (mounted) showSuccess(context, 'Banner order saved');
+              } catch (e) {
+                if (mounted) showError(context, e);
+              }
+            },
+            children: [
+              for (final banner in _banners)
+                Padding(
+                  key: ValueKey(banner.id ?? banner.title),
+                  padding:
+                      const EdgeInsets.only(bottom: AppSpacing.s100),
+                  child: AdminCard(
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -484,9 +610,10 @@ class _HomepageScreenState extends State<HomepageScreen> {
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: AppSpacing.s100),
-          ],
+                  ),
+                ),
+            ],
+          ),
         const SizedBox(height: AppSpacing.s200),
         const SectionHeader(
           title: 'Announcement ticker',
