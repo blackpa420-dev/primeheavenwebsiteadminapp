@@ -1162,9 +1162,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        AdminCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: const [
+              Text('Settings groups', style: AppText.cardTitle),
+              SizedBox(height: AppSpacing.s50),
+              Text(
+                '1. Store & logo — name, slogan, logo, contact\n'
+                '2. Website design — colours, category outline, search bar, timer cards, flash sale timer\n'
+                '3. Tracking & SEO — Meta Pixel, GA4, sitemap\n'
+                '4. Notifications & stock — order/low-stock alerts\n'
+                '5. Integrations — payment, courier, SMS\n'
+                '6. Admin users & danger zone',
+                style: AppText.bodySecondary,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.s300),
         const SectionHeader(
-          title: 'Store details',
-          subtitle: 'Name, tagline and support contact shown on the site.',
+          title: '1. Store & logo',
+          subtitle: 'Store name, slogan, logo and support contact on the website.',
         ),
         AdminCard(
           child: Column(
@@ -1265,14 +1284,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: AppSpacing.s300),
         const SectionHeader(
-          title: 'Website colours',
-          subtitle: 'Logo name words, slogan, Add to Cart and Buy Now.',
+          title: '2. Website design colours & flash timer',
+          subtitle: 'Logo words, buttons, category outline, search bar, timer cards and flash sale duration.',
         ),
         _themeColoursCard(),
         const SizedBox(height: AppSpacing.s300),
         const SectionHeader(
-          title: 'Tracking',
-          subtitle: 'Analytics IDs and the shop sitemap.',
+          title: '3. Tracking & SEO',
+          subtitle: 'Meta Pixel, GA4 and sitemap for ads and Google.',
         ),
         AdminCard(
           child: Column(
@@ -1346,8 +1365,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: AppSpacing.s300),
         const SectionHeader(
-          title: 'Notifications',
-          subtitle: 'What the admin is notified about.',
+          title: '4. Notifications & stock alert',
+          subtitle: 'New order and low stock notifications.',
         ),
         AdminCard(
           child: Column(
@@ -1405,8 +1424,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: AppSpacing.s300),
         const SectionHeader(
-          title: 'Integrations',
-          subtitle: 'Payment, courier and SMS providers.',
+          title: '5. Integrations',
+          subtitle: 'Payment gateway, courier and SMS providers.',
         ),
         _integrationCard(
           icon: PhosphorIconsFill.wallet,
@@ -1522,7 +1541,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
         ),
         const SizedBox(height: AppSpacing.s300),
-        const SectionHeader(title: 'Danger zone'),
+        const SectionHeader(title: '6. Danger zone', subtitle: 'Careful — these actions cannot be undone.'),
         Container(
           padding: const EdgeInsets.all(AppSpacing.card),
           decoration: BoxDecoration(

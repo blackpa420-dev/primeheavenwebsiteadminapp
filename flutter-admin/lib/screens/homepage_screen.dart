@@ -234,13 +234,59 @@ class _HomepageScreenState extends State<HomepageScreen> {
                       ? 'Upload banner image'
                       : 'Image selected ✓'),
                 ),
+                const SizedBox(height: AppSpacing.s100),
+                const FieldLabel('Preview (website hero look)'),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (pickedBytes != null)
+                          Image.memory(pickedBytes!, fit: BoxFit.cover)
+                        else if (imageCtrl.text.trim().startsWith('http'))
+                          Image.network(imageCtrl.text.trim(),
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Container(
+                                  color: AppColors.accentSoft,
+                                  child: const Center(
+                                      child: Text('Image load failed'))))
+                        else
+                          Container(
+                            color: AppColors.accentSoft,
+                            child: const Center(
+                                child: Text('No banner image selected')),
+                          ),
+                        if (overlayCtrl.text.trim().isNotEmpty)
+                          Align(
+                            alignment: textPosition == 'top'
+                                ? Alignment.topCenter
+                                : textPosition == 'center'
+                                    ? Alignment.center
+                                    : Alignment.bottomCenter,
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              color: Colors.black.withValues(alpha: 0.35),
+                              child: Text(overlayCtrl.text.trim(),
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700)),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
                 const SizedBox(height: AppSpacing.s200),
                 const FieldLabel('Image URL (optional, if not uploading)'),
                 AppTextField(controller: imageCtrl, hint: 'https://…'),
                 const SizedBox(height: AppSpacing.s200),
                 const FieldLabel('Text on banner (optional)'),
                 AppTextField(
-                    controller: overlayCtrl, hint: 'Text shown on banner'),
+                    controller: overlayCtrl, hint: 'Text shown on banner', onChanged: (_) => setDialogState(() {})),
                 const SizedBox(height: AppSpacing.s100),
                 DropdownButtonFormField<String>(
                   initialValue: textPosition,
@@ -282,7 +328,16 @@ class _HomepageScreenState extends State<HomepageScreen> {
               onPressed: saving
                   ? null
                   : () async {
-                      if (titleCtrl.text.trim().isEmpty) return;
+                      if (titleCtrl.text.trim().isEmpty) {
+                        showError(ctx, 'Banner title is required');
+                        return;
+                      }
+                      if (pickedBytes == null &&
+                          imageCtrl.text.trim().isEmpty) {
+                        showError(ctx,
+                            'Upload a banner image or paste an image URL');
+                        return;
+                      }
                       setDialogState(() => saving = true);
                       try {
                         var image = imageCtrl.text.trim();
@@ -518,8 +573,9 @@ class _HomepageScreenState extends State<HomepageScreen> {
         if (_banners.isEmpty)
           const EmptyState(
             icon: PhosphorIconsFill.image,
-            title: 'No banners yet',
-            subtitle: 'Add a banner to show it on the homepage.',
+            title: 'Built-in hero is showing on the website',
+            subtitle:
+                'No uploaded banner yet, so the website shows its built-in hero photos. Add a banner here and it will replace the built-in hero.',
           )
         else
           ReorderableListView(
@@ -563,7 +619,19 @@ class _HomepageScreenState extends State<HomepageScreen> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _iconTile(PhosphorIconsFill.image),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox(
+                      width: 96,
+                      height: 54,
+                      child: banner.image.startsWith('http')
+                          ? Image.network(banner.image,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) =>
+                                  _iconTile(PhosphorIconsFill.image))
+                          : _iconTile(PhosphorIconsFill.image),
+                    ),
+                  ),
                   const SizedBox(width: AppSpacing.s100),
                   Expanded(
                     child: Column(
