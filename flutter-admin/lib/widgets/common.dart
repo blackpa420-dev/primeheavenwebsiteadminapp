@@ -612,6 +612,7 @@ class AppTextField extends StatelessWidget {
   final int maxLines;
   final TextInputType? keyboardType;
   final bool enabled;
+  final ValueChanged<String>? onChanged;
   const AppTextField({
     super.key,
     required this.controller,
@@ -619,6 +620,7 @@ class AppTextField extends StatelessWidget {
     this.maxLines = 1,
     this.keyboardType,
     this.enabled = true,
+    this.onChanged,
   });
 
   @override
@@ -628,6 +630,7 @@ class AppTextField extends StatelessWidget {
       maxLines: maxLines,
       keyboardType: keyboardType,
       enabled: enabled,
+      onChanged: onChanged,
       decoration: InputDecoration(hintText: hint),
     );
   }
