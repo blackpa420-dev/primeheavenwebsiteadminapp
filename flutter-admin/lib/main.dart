@@ -6,6 +6,7 @@
 // 15 sections in 6 groups, same as the web admin.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'theme.dart';
 import 'widgets/common.dart';
 import 'screens/dashboard_screen.dart';
@@ -52,16 +53,34 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   String _current = 'dashboard';
   int? _openOrderId;
+  final List<String> _history = [];
+
+  void _navigate(String id) {
+    if (id == _current) return;
+    setState(() {
+      _history.add(_current);
+      _current = id;
+      if (id != 'orders') _openOrderId = null;
+    });
+  }
+
+  void _handleBack() {
+    if (_history.isNotEmpty) {
+      setState(() => _current = _history.removeLast());
+    } else if (_current != 'dashboard') {
+      setState(() => _current = 'dashboard');
+    } else {
+      SystemNavigator.pop();
+    }
+  }
 
   Widget _buildScreen() {
     switch (_current) {
       case 'dashboard':
         return DashboardScreen(
           onOpenOrder: (id) {
-            setState(() {
-              _openOrderId = id;
-              _current = 'orders';
-            });
+            setState(() => _openOrderId = id);
+            _navigate('orders');
           },
         );
       case 'orders':
@@ -104,15 +123,16 @@ class _AdminShellState extends State<AdminShell> {
 
   @override
   Widget build(BuildContext context) {
-    return AdminScaffold(
-      current: _current,
-      onNavigate: (id) {
-        setState(() {
-          _current = id;
-          if (id != 'orders') _openOrderId = null;
-        });
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _handleBack();
       },
-      body: _buildScreen(),
+      child: AdminScaffold(
+        current: _current,
+        onNavigate: _navigate,
+        body: _buildScreen(),
+      ),
     );
   }
 }

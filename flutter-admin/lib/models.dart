@@ -1078,6 +1078,7 @@ class AppSettings {
     'store_tagline': 'PARTNER OF YOUR SWEET MOMENTS',
     'store_logo_url': '',
     'store_logo_path': '',
+    'theme_colors': '',
     'call_number': '+8809658959694',
     'whatsapp_number': '+8801331170211',
     'email': 'primeheavencollections@gmail.com',
