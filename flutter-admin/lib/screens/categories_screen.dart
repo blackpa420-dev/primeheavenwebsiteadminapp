@@ -418,7 +418,7 @@ class _CategoryFormPageState extends State<_CategoryFormPage> {
               const FieldLabel('Slug'),
               AppTextField(
                 controller: _slug,
-                hint: 'jamdani (auto from name if empty)',,
+                hint: 'jamdani (auto from name if empty)',
               ),
               const SizedBox(height: AppSpacing.md),
               const FieldLabel('Image URL (or upload below)'),
