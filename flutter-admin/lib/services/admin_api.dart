@@ -159,6 +159,21 @@ class AdminApi {
   /// Clears the store logo: settings rows emptied (website falls back to
   /// the built-in logo) and the file deleted from Storage.
   /// Upload a category image to the same public bucket; returns its URL.
+  static Future<String> uploadFavicon(
+      Uint8List bytes, String extension, String contentType) async {
+    final settings = await getSettings();
+    final oldPath = settings.get('favicon_path');
+    final path = 'favicon/${DateTime.now().millisecondsSinceEpoch}.$extension';
+    await Supa.uploadStorageObject(storeLogoBucket, path, bytes, contentType);
+    final url = Supa.publicStorageUrl(storeLogoBucket, path);
+    await saveSetting('favicon_url', url);
+    await saveSetting('favicon_path', path);
+    if (oldPath.isNotEmpty && oldPath != path) {
+      try { await Supa.deleteStorageObject(storeLogoBucket, oldPath); } catch (_) {}
+    }
+    return url;
+  }
+
   static Future<String> uploadCategoryImage(
       Uint8List bytes, String extension, String contentType) async {
     final path =
