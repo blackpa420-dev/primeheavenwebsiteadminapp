@@ -5,6 +5,9 @@
 // admin's 11 demo categories are NOT seeded — the live database starts
 // empty and Jabir adds his own.
 
+import 'dart:typed_data';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../models.dart';
@@ -68,7 +71,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
   Future<void> _openForm({Category? category}) async {
     final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => _CategoryFormDialog(category: category),
+      builder: (ctx) => _CategoryFormDialog(category: category, all: _categories),
     );
     if (saved == true) _load();
   }
@@ -178,7 +181,7 @@ class _CategoryCard extends StatelessWidget {
                 height: AppSpacing.iconTile,
                 decoration: BoxDecoration(
                   color: AppColors.accentSoft,
-                  borderRadius: BorderRadius.circular(AppRadii.md),
+                  borderRadius: BorderRadius.circular(category.imageRadius * 0.4),
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: AppThumb(
@@ -236,7 +239,8 @@ class _CategoryCard extends StatelessWidget {
 
 class _CategoryFormDialog extends StatefulWidget {
   final Category? category;
-  const _CategoryFormDialog({required this.category});
+  final List<Category> all;
+  const _CategoryFormDialog({required this.category, required this.all});
 
   @override
   State<_CategoryFormDialog> createState() => _CategoryFormDialogState();
@@ -248,6 +252,11 @@ class _CategoryFormDialogState extends State<_CategoryFormDialog> {
   late final TextEditingController _slug;
   late final TextEditingController _image;
   late bool _visible;
+  int? _parentId;
+  double _radius = 50;
+  Uint8List? _pickedBytes;
+  String? _pickedExt;
+  String? _pickedMime;
   bool _saving = false;
 
   @override
@@ -259,6 +268,30 @@ class _CategoryFormDialogState extends State<_CategoryFormDialog> {
     _slug = TextEditingController(text: c?.slug ?? '');
     _image = TextEditingController(text: c?.image ?? '');
     _visible = c?.visible ?? true;
+    _parentId = c?.parentId;
+    _radius = (c?.imageRadius ?? 50).toDouble();
+  }
+
+  Future<void> _pickImage() async {
+    final picked = await openFile(acceptedTypeGroups: const <XTypeGroup>[
+      XTypeGroup(
+          label: 'Category image',
+          extensions: <String>['png', 'jpg', 'jpeg', 'webp']),
+    ]);
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+    if (bytes.length > 2 * 1024 * 1024) {
+      if (mounted) showError(context, 'Image must be 2 MB or smaller');
+      return;
+    }
+    final ext = picked.name.split('.').last.toLowerCase();
+    setState(() {
+      _pickedBytes = bytes;
+      _pickedExt = ext == 'jpeg' ? 'jpg' : ext;
+      _pickedMime = ext == 'png'
+          ? 'image/png'
+          : (ext == 'webp' ? 'image/webp' : 'image/jpeg');
+    });
   }
 
   @override
@@ -285,12 +318,19 @@ class _CategoryFormDialogState extends State<_CategoryFormDialog> {
     }
     setState(() => _saving = true);
     try {
+      var image = _image.text.trim();
+      if (_pickedBytes != null) {
+        image = await AdminApi.uploadCategoryImage(
+            _pickedBytes!, _pickedExt!, _pickedMime!);
+      }
       final category = Category(
         id: widget.category?.id ?? 0,
         nameEn: _nameEn.text.trim(),
         nameBn: _nameBn.text.trim(),
         slug: slug,
-        image: _image.text.trim(),
+        image: image,
+        parentId: _parentId,
+        imageRadius: _radius.round(),
         visible: _visible,
         position: widget.category?.position ?? 0,
       );
@@ -330,10 +370,67 @@ class _CategoryFormDialogState extends State<_CategoryFormDialog> {
                 hint: 'jamdani (auto from name if empty)',
               ),
               const SizedBox(height: AppSpacing.md),
-              const FieldLabel('Image (bundled asset path)'),
+              const FieldLabel('Image URL (or upload below)'),
               AppTextField(
                 controller: _image,
                 hint: 'assets/images/categories/jamdani.webp',
+              ),
+              const SizedBox(height: AppSpacing.md),
+              const FieldLabel('Parent category (for sub-category)'),
+              DropdownButtonFormField<int?>(
+                initialValue: _parentId,
+                isExpanded: true,
+                items: [
+                  const DropdownMenuItem<int?>(
+                      value: null, child: Text('None — main category')),
+                  for (final c in widget.all)
+                    if (c.id != widget.category?.id)
+                      DropdownMenuItem<int?>(
+                          value: c.id, child: Text(c.nameEn)),
+                ],
+                onChanged: (v) => setState(() => _parentId = v),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              const FieldLabel('Category image'),
+              Row(
+                children: [
+                  Container(
+                    width: 64,
+                    height: 64,
+                    decoration: BoxDecoration(
+                      color: AppColors.accentSoft,
+                      borderRadius:
+                          BorderRadius.circular(_radius * 0.64),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: _pickedBytes != null
+                        ? Image.memory(_pickedBytes!, fit: BoxFit.cover)
+                        : AppThumb(
+                            src: _image.text.trim(),
+                            iconSize: 24,
+                            fallbackIcon: PhosphorIconsFill.squaresFour,
+                            fallbackColor: AppColors.accent,
+                          ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  OutlinedButton.icon(
+                    onPressed: _pickImage,
+                    icon: const Icon(PhosphorIconsBold.uploadSimple,
+                        size: 18),
+                    label: const Text('Upload image'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              FieldLabel(
+                  'Image rounded: ${_radius.round()}% (50% = full circle)'),
+              Slider(
+                value: _radius,
+                min: 0,
+                max: 50,
+                divisions: 50,
+                label: '${_radius.round()}%',
+                onChanged: (v) => setState(() => _radius = v),
               ),
               const SizedBox(height: AppSpacing.md),
               SwitchListTile(

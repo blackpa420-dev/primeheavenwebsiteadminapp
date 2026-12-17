@@ -617,6 +617,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'tagline': {'mode': 'solid', 'c1': '#7C7694', 'c2': '#5D3FD3', 'angle': 90},
         'add_cart': {'mode': 'solid', 'c1': '#5D3FD3', 'c2': '#000080', 'angle': 90},
         'buy_now': {'mode': 'solid', 'c1': '#000080', 'c2': '#5D3FD3', 'angle': 90},
+        'category_outline': {'mode': 'solid', 'c1': '#5D3FD3', 'c2': '#000080', 'angle': 90},
+        'search_bar': {'mode': 'solid', 'c1': '#5D3FD3', 'c2': '#000080', 'angle': 90},
+        'timer_hours': {'mode': 'solid', 'c1': '#5D3FD3', 'c2': '#000080', 'angle': 90},
+        'timer_minutes': {'mode': 'solid', 'c1': '#5D3FD3', 'c2': '#000080', 'angle': 90},
+        'timer_seconds': {'mode': 'solid', 'c1': '#5D3FD3', 'c2': '#000080', 'angle': 90},
       };
 
   Map<String, Map<String, dynamic>> _theme = _defaultTheme();
@@ -624,6 +629,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _autoApplied = false;
   bool _savingTheme = false;
   bool _themeLoaded = false;
+  final _flashHoursCtrl = TextEditingController(text: '24');
+  bool _savingFlash = false;
+
+  Future<void> _startFlashSale() async {
+    final hours = double.tryParse(_flashHoursCtrl.text.trim());
+    if (hours == null || hours <= 0) {
+      showError(context, 'Enter flash sale hours, like 24 or 48');
+      return;
+    }
+    setState(() => _savingFlash = true);
+    try {
+      await AdminApi.saveSetting('flash_sale_hours', hours.toString());
+      await AdminApi.saveSetting(
+          'flash_sale_started_at', DateTime.now().toUtc().toIso8601String());
+      if (!mounted) return;
+      showSuccess(context, 'Flash sale timer started for $hours hours');
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _savingFlash = false);
+    }
+  }
 
   static const _themeParts = <(String, String)>[
     ('prime', 'Logo name — Prime'),
@@ -631,6 +658,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ('tagline', 'Tagline'),
     ('add_cart', 'Add to Cart button'),
     ('buy_now', 'Buy Now button'),
+    ('category_outline', 'Category outline'),
+    ('search_bar', 'Search bar'),
+    ('timer_hours', 'Flash timer — Hours card'),
+    ('timer_minutes', 'Flash timer — Minutes card'),
+    ('timer_seconds', 'Flash timer — Seconds card'),
   ];
 
   void _applySavedTheme(String raw) {
@@ -691,6 +723,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'tagline': {'mode': 'solid', 'c1': '#5D3FD3', 'c2': '#000080', 'angle': 90},
         'add_cart': {'mode': 'gradient', 'c1': '#5D3FD3', 'c2': '#000080', 'angle': 90},
         'buy_now': {'mode': 'gradient', 'c1': '#000080', 'c2': '#5D3FD3', 'angle': 90},
+        'category_outline': {'mode': 'gradient', 'c1': '#5D3FD3', 'c2': '#C9A24D', 'angle': 90},
+        'search_bar': {'mode': 'gradient', 'c1': '#5D3FD3', 'c2': '#000080', 'angle': 90},
+        'timer_hours': {'mode': 'gradient', 'c1': '#5D3FD3', 'c2': '#000080', 'angle': 90},
+        'timer_minutes': {'mode': 'gradient', 'c1': '#000080', 'c2': '#5D3FD3', 'angle': 90},
+        'timer_seconds': {'mode': 'gradient', 'c1': '#C9A24D', 'c2': '#5D3FD3', 'angle': 90},
       };
       _autoApplied = true;
     });
@@ -1076,6 +1113,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
             _themePartEditor(key, title),
           ],
           const SizedBox(height: AppSpacing.s200),
+          const FieldLabel('Flash sale timer (hours)'),
+          Row(
+            children: [
+              SizedBox(
+                width: 140,
+                child: AppTextField(
+                    controller: _flashHoursCtrl, hint: '24'),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              FilledButton(
+                onPressed: _savingFlash ? null : _startFlashSale,
+                child: Text(_savingFlash ? 'Starting…' : 'Start timer now'),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.s200),
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton(
@@ -1158,7 +1211,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const FieldLabel('Slogan (leave empty to hide it)'),
               AppTextField(
                   controller: _storeTaglineCtrl,
-                  hint: 'PARTNER OF YOUR SWEET MOMENTS'),
+                  hint: 'Leave empty to hide the slogan'),
               const SizedBox(height: AppSpacing.s200),
               const FieldLabel('Support phone'),
               AppTextField(
