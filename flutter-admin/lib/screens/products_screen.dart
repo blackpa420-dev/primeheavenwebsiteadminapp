@@ -8,6 +8,7 @@
 // Sold count is shown read-only — it is derived from orders, never edited.
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
