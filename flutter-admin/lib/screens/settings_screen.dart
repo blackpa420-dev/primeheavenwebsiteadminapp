@@ -181,6 +181,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     final ext = files.name.split('.').last.toLowerCase();
+    if (!['png', 'jpg', 'jpeg', 'webp'].contains(ext)) {
+      if (mounted) {
+        showError(context,
+            'Favicon PNG/JPG/WebP hote hobe (512x512 PNG best). .ico file cholbe na.');
+      }
+      return;
+    }
     final mime = ext == 'png' ? 'image/png' : (ext == 'webp' ? 'image/webp' : 'image/jpeg');
     try {
       await AdminApi.uploadFavicon(bytes, ext == 'jpeg' ? 'jpg' : ext, mime);

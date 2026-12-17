@@ -1122,7 +1122,11 @@ class _ProductFormPageState extends State<ProductFormPage> {
                 const SizedBox(height: AppSpacing.md),
                 const SizedBox(height: AppSpacing.md),
                 FieldLabel(
-                    'Product photos (${_galleryUrls.length + _galleryPicked.length}/25) — tap star for primary'),
+                    'Product photos (${_galleryUrls.length + _galleryPicked.length}/25)'),
+                const Text(
+                    'Photo hold kore menu: Set as main / Remove. Drag kore order change koro.',
+                    style: AppTextStyles.bodySmall),
+                const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -1130,62 +1134,109 @@ class _ProductFormPageState extends State<ProductFormPage> {
                     for (var i = 0;
                         i < _galleryUrls.length + _galleryPicked.length;
                         i++)
-                      Stack(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: SizedBox(
-                              width: 72,
-                              height: 72,
-                              child: i < _galleryUrls.length
-                                  ? AppThumb(src: _galleryUrls[i])
-                                  : Image.memory(
-                                      _galleryPicked[i - _galleryUrls.length].$1,
-                                      fit: BoxFit.cover),
+                      DragTarget<int>(
+                        onAcceptWithDetails: (d) => setState(() {
+                          final from = d.data;
+                          if (from == i) return;
+                          final all = <Object>[
+                            ..._galleryUrls,
+                            ..._galleryPicked
+                          ];
+                          final item = all.removeAt(from);
+                          all.insert(i, item);
+                          _galleryUrls
+                            ..clear()
+                            ..addAll(all.whereType<String>());
+                          _galleryPicked
+                            ..clear()
+                            ..addAll(all.whereType<
+                                (Uint8List, String, String)>());
+                          if (_primaryIndex == from) {
+                            _primaryIndex = i;
+                          }
+                        }),
+                        builder: (context, cand, rej) => Draggable<int>(
+                          data: i,
+                          delay: const Duration(milliseconds: 350),
+                          feedback: SizedBox(
+                            width: 72,
+                            height: 72,
+                            child: _galleryThumb(i),
+                          ),
+                          childWhenDragging: Opacity(
+                              opacity: 0.35, child: _galleryThumb(i)),
+                          child: GestureDetector(
+                            onLongPress: () async {
+                              final choice = await showModalBottomSheet<String>(
+                                context: context,
+                                builder: (_) => SafeArea(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      ListTile(
+                                        leading: const Icon(
+                                            PhosphorIconsFill.star),
+                                        title: const Text('Set as main'),
+                                        onTap: () =>
+                                            Navigator.pop(context, 'main'),
+                                      ),
+                                      ListTile(
+                                        leading: const Icon(
+                                            PhosphorIconsFill.trash),
+                                        title: const Text('Remove'),
+                                        onTap: () =>
+                                            Navigator.pop(context, 'remove'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                              if (choice == 'main') {
+                                setState(() => _primaryIndex = i);
+                              } else if (choice == 'remove') {
+                                setState(() {
+                                  if (i < _galleryUrls.length) {
+                                    _galleryUrls.removeAt(i);
+                                  } else {
+                                    _galleryPicked
+                                        .removeAt(i - _galleryUrls.length);
+                                  }
+                                  if (_primaryIndex > 0) _primaryIndex--;
+                                });
+                              }
+                            },
+                            child: Stack(
+                              children: [
+                                _galleryThumb(i),
+                                if (i == _primaryIndex)
+                                  Positioned(
+                                    left: 4,
+                                    bottom: 4,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.accent,
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                      child: const Text('MAIN',
+                                          style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold)),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                          Positioned(
-                            right: 0,
-                            top: 0,
-                            child: IconButton(
-                              icon: Icon(
-                                i == _primaryIndex
-                                    ? PhosphorIconsFill.star
-                                    : PhosphorIconsBold.star,
-                                color: i == _primaryIndex
-                                    ? Colors.amber
-                                    : Colors.white,
-                                size: 20,
-                              ),
-                              onPressed: () =>
-                                  setState(() => _primaryIndex = i),
-                            ),
-                          ),
-                          Positioned(
-                            left: 0,
-                            top: 0,
-                            child: IconButton(
-                              icon: const Icon(PhosphorIconsBold.x,
-                                  color: Colors.white, size: 18),
-                              onPressed: () => setState(() {
-                                if (i < _galleryUrls.length) {
-                                  _galleryUrls.removeAt(i);
-                                } else {
-                                  _galleryPicked
-                                      .removeAt(i - _galleryUrls.length);
-                                }
-                                if (_primaryIndex > 0) _primaryIndex--;
-                              }),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     if (_galleryUrls.length + _galleryPicked.length < 25)
                       OutlinedButton.icon(
-                        onPressed: () => _pickPhoto((b, e, m) => setState(
-                            () => _galleryPicked.add((b, e, m)))),
+                        onPressed: _pickManyPhotos,
                         icon: const Icon(PhosphorIconsBold.plus, size: 18),
-                        label: const Text('Add photo'),
+                        label: const Text('Add photos'),
                       ),
                   ],
                 ),
