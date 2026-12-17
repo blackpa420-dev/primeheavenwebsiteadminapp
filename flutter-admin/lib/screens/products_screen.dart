@@ -342,21 +342,18 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 'Add your first product — the shop starts empty and you add the real ones here.',
           )
         else
-          AdminCard(
-            padding: EdgeInsets.zero,
-            child: Column(
-              children: [
-                for (var i = 0; i < _products.length; i++) ...[
-                  _ProductRow(
-                    product: _products[i],
-                    categoryName: _categoryName(_products[i].category),
-                    onTap: () => _openForm(product: _products[i]),
+          Column(
+            children: [
+              for (final product in _products)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _ProductRow(
+                    product: product,
+                    categoryName: _categoryName(product.category),
+                    onTap: () => _openForm(product: product),
                   ),
-                  if (i < _products.length - 1)
-                    const Divider(height: 1),
-                ],
-              ],
-            ),
+                ),
+            ],
           ),
       ],
     );
@@ -375,69 +372,98 @@ class _ProductRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding:
-          const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 4),
-      leading: Container(
-        width: 56,
-        height: 56,
-        decoration: BoxDecoration(
-          color: AppColors.raised,
-          borderRadius: BorderRadius.circular(AppRadii.md),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: AppThumb(src: product.image),
-      ),
-      title: Text(product.nameEn,
-          style: AppTextStyles.bodyBold,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        '${product.sku} · $categoryName · ${product.soldCount} sold',
-        style: AppTextStyles.bodySmall,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-      ),
-      // Price and stock are stacked (not side by side): the old
-      // side-by-side trailing was ~190px wide and squeezed the
-      // name/subtitle column to ~90px, so names wrapped one character
-      // per line and cards grew huge.
-      trailing: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Text(formatTaka(product.price),
-              style: AppTextStyles.bodyBold),
-          if (product.oldPrice > product.price)
-            Text(
-              '${formatTaka(product.oldPrice)} · ${product.discountPct}% off',
-              style: AppTextStyles.caption
-                  .copyWith(color: AppColors.good),
-            ),
-          const SizedBox(height: 4),
-          Container(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              color: product.stock <= 0
-                  ? AppColors.badSoft
-                  : AppColors.accentSoft,
-              borderRadius: BorderRadius.circular(AppRadii.pill),
-            ),
-            child: Text(
-              product.stock <= 0
-                  ? 'Out of stock'
-                  : '${product.stock} in stock',
-              style: AppTextStyles.labelSmall.copyWith(
-                color:
-                    product.stock <= 0 ? AppColors.bad : AppColors.accent,
+    return AdminCard(
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  width: 72,
+                  height: 72,
+                  child: AppThumb(src: product.image),
+                ),
               ),
-            ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(product.nameEn,
+                        style: AppTextStyles.bodyBold,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis),
+                    const SizedBox(height: 4),
+                    Text('${product.sku} · $categoryName',
+                        style: AppTextStyles.bodySmall,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Text(formatTaka(product.price),
+                            style: AppTextStyles.bodyBold),
+                        if (product.oldPrice > product.price) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            '${formatTaka(product.oldPrice)} · ${product.discountPct}% off',
+                            style: AppTextStyles.caption
+                                .copyWith(color: AppColors.good),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: product.stock <= 0
+                          ? AppColors.badSoft
+                          : AppColors.accentSoft,
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                    ),
+                    child: Text(
+                      product.stock <= 0
+                          ? 'Out of stock'
+                          : '${product.stock} in stock',
+                      style: AppTextStyles.labelSmall.copyWith(
+                        color: product.stock <= 0
+                            ? AppColors.bad
+                            : AppColors.accent,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Edit',
+                          style: AppTextStyles.label
+                              .copyWith(color: AppColors.accent)),
+                      const Icon(PhosphorIconsBold.caretRight,
+                          size: 16, color: AppColors.accent),
+                    ],
+                  ),
+                ],
+              ),
+            ],
           ),
-        ],
+        ),
       ),
-      onTap: onTap,
     );
   }
 }
@@ -540,6 +566,7 @@ class _ProductFormPageState extends State<ProductFormPage> {
     _colours = [];
     _sizes = [];
     if (p != null) {
+      final seenColours = <String>{};
       for (final v in p.variants) {
         final row = _VariantRow();
         row.label.text = v.label;
@@ -550,9 +577,28 @@ class _ProductFormPageState extends State<ProductFormPage> {
               row.image.text = c['img']?.toString() ?? '';
             }
           }
+          seenColours.add(v.label);
           _colours.add(row);
         } else {
-          row.extraPrice.text = '${v.extraPrice}';
+          row.stock.text = '${v.stock}';
+          _sizes.add(row);
+        }
+      }
+      for (final c in p.colors) {
+        final name = c['n']?.toString() ?? '';
+        if (name.isEmpty || name == 'Default' || seenColours.contains(name)) {
+          continue;
+        }
+        final row = _VariantRow();
+        row.label.text = name;
+        row.image.text = c['img']?.toString() ?? '';
+        row.stock.text = '${p.colorStock[name] ?? 0}';
+        _colours.add(row);
+      }
+      if (_sizes.isEmpty) {
+        for (final size in p.sizes) {
+          final row = _VariantRow();
+          row.label.text = size;
           _sizes.add(row);
         }
       }
@@ -652,6 +698,7 @@ class _ProductFormPageState extends State<ProductFormPage> {
         image: mainImage,
         gallery: gallery,
         colors: colorMaps,
+        colorStock: {for (final r in _colours) if (r.label.text.trim().isNotEmpty) r.label.text.trim(): int.tryParse(r.stock.text) ?? 0},
         sizes: [for (final r in _sizes) if (r.label.text.trim().isNotEmpty) r.label.text.trim()],
         rating: widget.product?.rating ?? 0,
         reviewCount: widget.product?.reviewCount ?? 0,
@@ -682,7 +729,7 @@ class _ProductFormPageState extends State<ProductFormPage> {
           productId: id,
           kind: 'size',
           label: row.label.text.trim(),
-          extraPrice: int.tryParse(row.extraPrice.text) ?? 0,
+          stock: int.tryParse(row.stock.text) ?? 0,
         ));
       }
       await AdminApi.saveProduct(product, variants, isNew: isNew);
@@ -760,11 +807,10 @@ class _ProductFormPageState extends State<ProductFormPage> {
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: TextField(
-                    controller:
-                        isColour ? row.stock : row.extraPrice,
+                    controller: row.stock,
                     keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      hintText: isColour ? 'Stock' : '+ ৳',
+                    decoration: const InputDecoration(
+                      hintText: 'Quantity',
                     ),
                   ),
                 ),
@@ -803,15 +849,11 @@ class _ProductFormPageState extends State<ProductFormPage> {
                           icon: const Icon(PhosphorIconsBold.uploadSimple, size: 16),
                           label: const Text('Colour photo'),
                         ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: TextField(
-                            controller: row.image,
-                            decoration: const InputDecoration(
-                                hintText: 'or photo URL for this colour'),
-                            onChanged: (_) => setState(() {}),
+                        if (row.image.text.isNotEmpty && row.pickedBytes == null)
+                          const Padding(
+                            padding: EdgeInsets.only(left: 8),
+                            child: Text('Photo saved'),
                           ),
-                        ),
                       ],
                     ),
                   ),
