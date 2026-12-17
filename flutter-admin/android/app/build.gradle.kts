@@ -20,11 +20,22 @@ android {
         versionName = "1.0"
     }
 
+    signingConfigs {
+        create("release") {
+            // Fixed signing key from GitHub Actions secrets, so every
+            // build has the SAME signature and installs as an update
+            // over the previous version (no uninstall needed).
+            storeFile = file(System.getenv("KEYSTORE_PATH") ?: "release.p12")
+            storePassword = System.getenv("KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("KEY_ALIAS") ?: "primeheaven"
+            keyPassword = System.getenv("KEY_PASSWORD")
+            storeType = "PKCS12"
+        }
+    }
+
     buildTypes {
         release {
-            // Debug signing for now: this is a personal-use debug APK.
-            // A Play Store release would need a real keystore + signing.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }
