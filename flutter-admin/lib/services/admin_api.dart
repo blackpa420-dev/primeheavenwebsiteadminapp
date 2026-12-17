@@ -688,6 +688,21 @@ class AdminApi {
       final saved = await Supa.insert('categories', category.toJson());
       return Category.fromJson(saved);
     }
+    final old = await Supa.getOne('categories', 'id', category.id);
+    final oldSlug = old?['slug']?.toString() ?? category.slug;
+    if (oldSlug != category.slug) {
+      // Slug rename: create new row, move products/banners/children, delete old.
+      final created = await Supa.insert('categories', category.toJson());
+      final newCat = Category.fromJson(created);
+      await Supa.update('products', 'category', oldSlug,
+          {'category': category.slug});
+      await Supa.update('banners', 'link_category', oldSlug,
+          {'link_category': category.slug});
+      await Supa.update('categories', 'parent_id', category.id,
+          {'parent_id': newCat.id});
+      await Supa.delete('categories', 'id', category.id);
+      return newCat;
+    }
     final saved = await Supa.update(
         'categories', 'id', category.id, category.toJson());
     return Category.fromJson(saved);
