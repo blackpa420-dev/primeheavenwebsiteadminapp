@@ -107,6 +107,7 @@ class AdminScaffold extends StatelessWidget {
                   _TopBar(title: pageTitle, actions: actions),
                   Expanded(
                     child: SingleChildScrollView(
+                      key: PageStorageKey('scroll-$current'),
                       padding: const EdgeInsets.all(AppSpacing.page),
                       child: body,
                     ),
@@ -127,6 +128,7 @@ class AdminScaffold extends StatelessWidget {
       ),
       drawer: Drawer(child: panel),
       body: SingleChildScrollView(
+        key: PageStorageKey('scroll-$current'),
         padding: const EdgeInsets.all(AppSpacing.page),
         child: body,
       ),
