@@ -130,9 +130,8 @@ class AdminApi {
   ) async {
     final settings = await getSettings();
     final oldPath = settings.get('store_logo_path');
-    final path =
-        'store-logo/${DateTime.now().millisecondsSinceEpoch}.$extension';
-    await Supa.uploadStorageObject(storeLogoBucket, path, bytes, contentType);
+    final path = 'store-logo/logo.$extension';
+    await Supa.uploadStorageObject(storeLogoBucket, path, bytes, contentType, upsert: true);
     final url = Supa.publicStorageUrl(storeLogoBucket, path);
     try {
       await saveSetting('store_logo_url', url);
@@ -163,8 +162,8 @@ class AdminApi {
       Uint8List bytes, String extension, String contentType) async {
     final settings = await getSettings();
     final oldPath = settings.get('favicon_path');
-    final path = 'favicon/${DateTime.now().millisecondsSinceEpoch}.$extension';
-    await Supa.uploadStorageObject(storeLogoBucket, path, bytes, contentType);
+    final path = 'favicon/favicon.$extension';
+    await Supa.uploadStorageObject(storeLogoBucket, path, bytes, contentType, upsert: true);
     final url = Supa.publicStorageUrl(storeLogoBucket, path);
     await saveSetting('favicon_url', url);
     await saveSetting('favicon_path', path);
