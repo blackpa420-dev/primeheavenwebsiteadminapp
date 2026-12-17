@@ -6,6 +6,7 @@
 // empty and Jabir adds his own.
 
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
@@ -269,6 +270,9 @@ class _CategoryFormPageState extends State<_CategoryFormPage> {
   int? _parentId;
   double _radius = 50;
   Uint8List? _pickedBytes;
+  Offset _cropOffset = Offset.zero;
+  double _cropZoom = 1;
+  ui.Image? _cropImage;
   String? _pickedExt;
   String? _pickedMime;
   bool _saving = false;
@@ -299,7 +303,12 @@ class _CategoryFormPageState extends State<_CategoryFormPage> {
       return;
     }
     final ext = picked.name.split('.').last.toLowerCase();
+    final codec = await ui.instantiateImageCodec(bytes);
+    final frame = await codec.getNextFrame();
     setState(() {
+      _cropImage = frame.image;
+      _cropOffset = Offset.zero;
+      _cropZoom = 1;
       _pickedBytes = bytes;
       _pickedExt = ext == 'jpeg' ? 'jpg' : ext;
       _pickedMime = ext == 'png'
@@ -315,6 +324,34 @@ class _CategoryFormPageState extends State<_CategoryFormPage> {
     _slug.dispose();
     _image.dispose();
     super.dispose();
+  }
+
+  Future<Uint8List?> _croppedBytes() async {
+    final img = _cropImage;
+    if (img == null) return _pickedBytes;
+    const size = 512.0;
+    const view = 240.0;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.drawRect(
+        const Rect.fromLTWH(0, 0, size, size),
+        Paint()..color = Colors.white);
+    final baseScale = view / (img.width < img.height ? img.width : img.height);
+    final scale = baseScale * _cropZoom * (size / view);
+    final w = img.width * scale;
+    final h = img.height * scale;
+    final dx = (size - w) / 2 + _cropOffset.dx * (size / view);
+    final dy = (size - h) / 2 + _cropOffset.dy * (size / view);
+    canvas.drawImageRect(
+      img,
+      Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
+      Rect.fromLTWH(dx, dy, w, h),
+      Paint()..filterQuality = FilterQuality.high,
+    );
+    final picture = recorder.endRecording();
+    final out = await picture.toImage(size.toInt(), size.toInt());
+    final data = await out.toByteData(format: ui.ImageByteFormat.png);
+    return data?.buffer.asUint8List();
   }
 
   Future<void> _save() async {
@@ -334,8 +371,9 @@ class _CategoryFormPageState extends State<_CategoryFormPage> {
     try {
       var image = _image.text.trim();
       if (_pickedBytes != null) {
+        final cropped = await _croppedBytes();
         image = await AdminApi.uploadCategoryImage(
-            _pickedBytes!, _pickedExt!, _pickedMime!);
+            cropped ?? _pickedBytes!, 'png', 'image/png');
       }
       final category = Category(
         id: widget.category?.id ?? 0,
@@ -434,6 +472,40 @@ class _CategoryFormPageState extends State<_CategoryFormPage> {
                   ),
                 ],
               ),
+              if (_pickedBytes != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                const FieldLabel(
+                    'Move image inside the circle (drag), zoom with slider'),
+                Center(
+                  child: GestureDetector(
+                    onPanUpdate: (d) =>
+                        setState(() => _cropOffset += d.delta),
+                    child: ClipOval(
+                      child: Container(
+                        width: 240,
+                        height: 240,
+                        color: Colors.white,
+                        child: Transform.translate(
+                          offset: _cropOffset,
+                          child: Transform.scale(
+                            scale: _cropZoom,
+                            child: Image.memory(_pickedBytes!,
+                                fit: BoxFit.cover),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Slider(
+                  value: _cropZoom,
+                  min: 1,
+                  max: 3,
+                  divisions: 40,
+                  label: '${_cropZoom.toStringAsFixed(1)}x',
+                  onChanged: (v) => setState(() => _cropZoom = v),
+                ),
+              ],
               const SizedBox(height: AppSpacing.sm),
               FieldLabel(
                   'Image rounded: ${_radius.round()}% (50% = full circle)'),
